@@ -1,0 +1,19 @@
+Upstream:  https://github.com/webgpu-native/webgpu-headers
+Commit:    7d3186c3dd2c708703524027b46b8703534ab3cc (2026-03-19)
+Why this:  the commit wgpu-native v29.0.0.0 pins as its ffi/webgpu-headers submodule,
+           i.e. the ABI of the wgpu-native release this module targets (see UPSTREAM.md).
+Copied:    2026-10-30
+Files:     webgpu.h  (unmodified, byte-identical to the commit's blob)
+           LICENSE   (BSD 3-Clause, unmodified)
+Produced:  plain file copy from a clone of the upstream repository at the commit above.
+
+Used by:   wgpu/convert_header_test.go — parses the WGPU<Enum>_<Member> values and checks
+           every enum converter in wgpu/convert.go and every gputypes enum the package
+           passes to wgpu-native by direct cast.
+
+Refresh (when wgpu-native is bumped):
+  1. Find the new pin:  git -C <wgpu-native clone> ls-tree <wgpu-native tag> ffi/webgpu-headers
+  2. Copy webgpu.h and LICENSE from webgpu-headers at that commit into this directory.
+  3. Update Commit, its date and Copied above; update the webgpu-headers row in UPSTREAM.md.
+  4. Run: go test ./wgpu -run 'TestHeader' — fix converters or move enums between the
+     "direct" and "converted" tables until it passes; never edit webgpu.h.

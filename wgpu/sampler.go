@@ -64,8 +64,10 @@ func (d *Device) CreateSampler(desc *SamplerDescriptor) (*Sampler, error) {
 		anisotropy = 1
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	wire := samplerDescriptorWire{
-		Label:         stringToStringView(desc.Label),
+		Label:         pins.stringView(desc.Label),
 		AddressModeU:  desc.AddressModeU,
 		AddressModeV:  desc.AddressModeV,
 		AddressModeW:  desc.AddressModeW,
@@ -80,7 +82,7 @@ func (d *Device) CreateSampler(desc *SamplerDescriptor) (*Sampler, error) {
 
 	handle, _, _ := procDeviceCreateSampler.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateSampler", Message: "wgpu returned null handle"}

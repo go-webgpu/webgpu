@@ -132,9 +132,11 @@ func (s *Surface) Configure(device *Device, config *SurfaceConfiguration) error 
 		presentMode:     uint32(config.PresentMode),
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	procSurfaceConfigure.Call( //nolint:errcheck
 		s.handle,
-		uintptr(unsafe.Pointer(&nativeConfig)),
+		pins.ptr(unsafe.Pointer(&nativeConfig)),
 	)
 	return nil
 }
@@ -166,10 +168,12 @@ func (s *Surface) GetCurrentTexture() (*SurfaceTexture, bool, error) {
 	}
 
 	var surfTex surfaceTexture
+	var pins ffiPins
+	defer pins.unpin()
 
 	procSurfaceGetCurrentTexture.Call( //nolint:errcheck
 		s.handle,
-		uintptr(unsafe.Pointer(&surfTex)),
+		pins.ptr(unsafe.Pointer(&surfTex)),
 	)
 
 	result := &SurfaceTexture{
@@ -242,11 +246,10 @@ func (s *Surface) GetCapabilities(adapter *Adapter) (*SurfaceCapabilities, error
 
 	// Call wgpuSurfaceGetCapabilities
 	var wire surfaceCapabilitiesWire
-	procSurfaceGetCapabilities.Call( //nolint:errcheck
-		s.handle,
-		adapter.handle,
-		uintptr(unsafe.Pointer(&wire)),
-	)
+	var pins ffiPins
+	defer pins.unpin()
+	wirePtr := pins.ptr(unsafe.Pointer(&wire))
+	procSurfaceGetCapabilities.Call(s.handle, adapter.handle, wirePtr) //nolint:errcheck
 
 	// Convert wire struct to Go struct
 	caps := &SurfaceCapabilities{
@@ -281,7 +284,7 @@ func (s *Surface) GetCapabilities(adapter *Adapter) (*SurfaceCapabilities, error
 	}
 
 	// Free C memory allocated by wgpu-native
-	procSurfaceCapabilitiesFreeMembers.Call(uintptr(unsafe.Pointer(&wire))) //nolint:errcheck
+	procSurfaceCapabilitiesFreeMembers.Call(wirePtr) //nolint:errcheck
 
 	return caps, nil
 }

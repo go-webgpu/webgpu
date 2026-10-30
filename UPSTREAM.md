@@ -82,7 +82,12 @@ wgpu follows a ~12-week release cadence. Major releases regularly include breaki
 
 ### gputypes
 
-Enum values in gputypes follow the webgpu.h specification. When gputypes updates to match a new spec revision, our `convert.go` must be updated to maintain the mapping.
+gputypes numbers its enums for Go (the common default is the zero value), not by webgpu.h: since
+gputypes v0.5.0, PrimitiveTopology, FrontFace and CullMode differ from webgpu.h, as do the binding types,
+VertexFormat and VertexStepMode. `wgpu/convert.go` converts every enum that differs.
+`wgpu/convert_header_test.go` checks every converter and every direct cast against the vendored
+`wgpu/testdata/upstream/github.com/webgpu-native/webgpu-headers/webgpu.h` (the commit wgpu-native pins), so a
+gputypes renumbering fails `go test` instead of reaching the GPU.
 
 ## Update Checklist
 
@@ -90,12 +95,16 @@ Enum values in gputypes follow the webgpu.h specification. When gputypes updates
 
 1. Download new release binaries from [wgpu-native releases](https://github.com/gfx-rs/wgpu-native/releases)
 2. Compare `ffi/webgpu.h` and `ffi/wgpu.h` with previous version for breaking changes
-3. Update struct layouts in `wgpu/types.go` if struct sizes changed
-4. Update enum mappings in `wgpu/convert.go` if enum values changed
-5. Update function signatures in binding files if API changed
-6. Run `go test ./wgpu/...` locally (with GPU) to verify
-7. Update this file with new pinned version and commit
-8. Update `CHANGELOG.md`
+3. Refresh the vendored test data in `wgpu/testdata/upstream/` to the new release (steps in each
+   `PROVENANCE`): `webgpu.h` (the new webgpu-headers pin) and wgpu-native's `src/unimplemented.rs`
+4. Update the wire structs until `go test ./wgpu -run TestABIHeaderStructLayouts` passes
+5. Update enum mappings in `wgpu/convert.go` until `go test ./wgpu -run TestABIHeader` passes
+6. Update function signatures in binding files if API changed. `TestABIUnimplementedEntryPoints`
+   fails if the binding calls an entry point the new release leaves `unimplemented!()`
+7. Run `go test ./wgpu/...` locally (with GPU) to verify, including the local-only
+   `TestPrimitiveStateReadback`, `TestWireLayoutReadback` and `TestBufferMapStateReadback`
+8. Update this file with new pinned version and commit
+9. Update `CHANGELOG.md`
 
 ### Updating goffi
 
@@ -107,11 +116,11 @@ Enum values in gputypes follow the webgpu.h specification. When gputypes updates
 ### Updating gputypes
 
 1. `go get github.com/gogpu/gputypes@vX.Y.Z`
-2. Check if new enum values were added — update `convert.go`
+2. Check if enum values were added or renumbered — update `convert.go`
 3. `go mod tidy`
-4. Run tests
+4. Run tests; `go test ./wgpu -run TestABIHeader` must pass (it fails on any renumbering)
 5. Update this file
 
 ---
 
-*Last updated: 2026-07-12 (v0.5.3)*
+*Last updated: 2026-10-30 (v0.5.6)*

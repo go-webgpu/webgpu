@@ -51,12 +51,14 @@ func (d *Device) CreateCommandEncoder(desc *CommandEncoderDescriptor) (*CommandE
 	if d == nil || d.handle == 0 {
 		return nil, &WGPUError{Op: "CreateCommandEncoder", Message: "device is nil or released"}
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	var descPtr uintptr
 	if desc != nil {
 		wire := commandEncoderDescriptorWire{
-			Label: stringToStringView(desc.Label),
+			Label: pins.stringView(desc.Label),
 		}
-		descPtr = uintptr(unsafe.Pointer(&wire))
+		descPtr = pins.ptr(unsafe.Pointer(&wire))
 	}
 	handle, _, _ := procDeviceCreateCommandEncoder.Call(
 		d.handle,
@@ -79,21 +81,16 @@ func (enc *CommandEncoder) BeginComputePass(desc *ComputePassDescriptor) (*Compu
 		return nil, &WGPUError{Op: "BeginComputePass", Message: "encoder is nil or released"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	var wireDesc computePassDescriptorWire
 	var wireTimestamp passTimestampWrites
 	var descPtr uintptr
 
 	if desc != nil {
 		wireDesc.nextInChain = 0
-		if desc.Label != "" {
-			labelBytes := []byte(desc.Label)
-			wireDesc.label = StringView{
-				Data:   uintptr(unsafe.Pointer(&labelBytes[0])),
-				Length: uintptr(len(labelBytes)),
-			}
-		} else {
-			wireDesc.label = EmptyStringView()
-		}
+		wireDesc.label = pins.stringView(desc.Label)
 		if desc.TimestampWrites != nil {
 			wireTimestamp = passTimestampWrites{
 				nextInChain:               0,
@@ -101,9 +98,9 @@ func (enc *CommandEncoder) BeginComputePass(desc *ComputePassDescriptor) (*Compu
 				beginningOfPassWriteIndex: desc.TimestampWrites.BeginningOfPassWriteIndex,
 				endOfPassWriteIndex:       desc.TimestampWrites.EndOfPassWriteIndex,
 			}
-			wireDesc.timestampWrites = uintptr(unsafe.Pointer(&wireTimestamp))
+			wireDesc.timestampWrites = pins.ptr(unsafe.Pointer(&wireTimestamp))
 		}
-		descPtr = uintptr(unsafe.Pointer(&wireDesc))
+		descPtr = pins.ptr(unsafe.Pointer(&wireDesc))
 	}
 
 	handle, _, _ := procCommandEncoderBeginComputePass.Call(
@@ -155,17 +152,15 @@ func (enc *CommandEncoder) InsertDebugMarker(markerLabel string) {
 	if enc == nil || enc.handle == 0 {
 		return
 	}
-	labelBytes := []byte(markerLabel)
-	if len(labelBytes) == 0 {
+	if markerLabel == "" {
 		return
 	}
-	label := StringView{
-		Data:   uintptr(unsafe.Pointer(&labelBytes[0])),
-		Length: uintptr(len(labelBytes)),
-	}
+	var pins ffiPins
+	defer pins.unpin()
+	label := pins.stringView(markerLabel)
 	procCommandEncoderInsertDebugMarker.Call( //nolint:errcheck
 		enc.handle,
-		uintptr(unsafe.Pointer(&label)),
+		pins.ptr(unsafe.Pointer(&label)),
 	)
 }
 
@@ -176,17 +171,15 @@ func (enc *CommandEncoder) PushDebugGroup(groupLabel string) {
 	if enc == nil || enc.handle == 0 {
 		return
 	}
-	labelBytes := []byte(groupLabel)
-	if len(labelBytes) == 0 {
+	if groupLabel == "" {
 		return
 	}
-	label := StringView{
-		Data:   uintptr(unsafe.Pointer(&labelBytes[0])),
-		Length: uintptr(len(labelBytes)),
-	}
+	var pins ffiPins
+	defer pins.unpin()
+	label := pins.stringView(groupLabel)
 	procCommandEncoderPushDebugGroup.Call( //nolint:errcheck
 		enc.handle,
-		uintptr(unsafe.Pointer(&label)),
+		pins.ptr(unsafe.Pointer(&label)),
 	)
 }
 
@@ -207,11 +200,13 @@ func (enc *CommandEncoder) CopyBufferToTexture(source *TexelCopyBufferInfo, dest
 	if enc == nil || enc.handle == 0 || source == nil || destination == nil || copySize == nil {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procCommandEncoderCopyBufferToTexture.Call( //nolint:errcheck
 		enc.handle,
-		uintptr(unsafe.Pointer(source)),
-		uintptr(unsafe.Pointer(destination)),
-		uintptr(unsafe.Pointer(copySize)),
+		pins.ptr(unsafe.Pointer(source)),
+		pins.ptr(unsafe.Pointer(destination)),
+		pins.ptr(unsafe.Pointer(copySize)),
 	)
 }
 
@@ -224,6 +219,8 @@ func (enc *CommandEncoder) CopyTextureToBuffer(src *Texture, dst *Buffer, region
 	if enc == nil || enc.handle == 0 || src == nil || dst == nil || len(regions) == 0 {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	for i := range regions {
 		r := &regions[i]
 		srcWire := r.TextureBase.toWire()
@@ -238,9 +235,9 @@ func (enc *CommandEncoder) CopyTextureToBuffer(src *Texture, dst *Buffer, region
 		size := r.Size
 		procCommandEncoderCopyTextureToBuffer.Call( //nolint:errcheck
 			enc.handle,
-			uintptr(unsafe.Pointer(&srcWire)),
-			uintptr(unsafe.Pointer(&dstWire)),
-			uintptr(unsafe.Pointer(&size)),
+			pins.ptr(unsafe.Pointer(&srcWire)),
+			pins.ptr(unsafe.Pointer(&dstWire)),
+			pins.ptr(unsafe.Pointer(&size)),
 		)
 	}
 }
@@ -252,11 +249,13 @@ func (enc *CommandEncoder) CopyTextureToBufferRaw(source *TexelCopyTextureInfo, 
 	if enc == nil || enc.handle == 0 || source == nil || destination == nil || copySize == nil {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procCommandEncoderCopyTextureToBuffer.Call( //nolint:errcheck
 		enc.handle,
-		uintptr(unsafe.Pointer(source)),
-		uintptr(unsafe.Pointer(destination)),
-		uintptr(unsafe.Pointer(copySize)),
+		pins.ptr(unsafe.Pointer(source)),
+		pins.ptr(unsafe.Pointer(destination)),
+		pins.ptr(unsafe.Pointer(copySize)),
 	)
 }
 
@@ -269,6 +268,8 @@ func (enc *CommandEncoder) CopyTextureToTexture(src, dst *Texture, regions []Tex
 	if enc == nil || enc.handle == 0 || src == nil || dst == nil || len(regions) == 0 {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	for i := range regions {
 		r := &regions[i]
 		srcWire := r.Source.toWire()
@@ -276,9 +277,9 @@ func (enc *CommandEncoder) CopyTextureToTexture(src, dst *Texture, regions []Tex
 		size := r.Size
 		procCommandEncoderCopyTextureToTexture.Call( //nolint:errcheck
 			enc.handle,
-			uintptr(unsafe.Pointer(&srcWire)),
-			uintptr(unsafe.Pointer(&dstWire)),
-			uintptr(unsafe.Pointer(&size)),
+			pins.ptr(unsafe.Pointer(&srcWire)),
+			pins.ptr(unsafe.Pointer(&dstWire)),
+			pins.ptr(unsafe.Pointer(&size)),
 		)
 	}
 }
@@ -290,11 +291,13 @@ func (enc *CommandEncoder) CopyTextureToTextureRaw(source *TexelCopyTextureInfo,
 	if enc == nil || enc.handle == 0 || source == nil || destination == nil || copySize == nil {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procCommandEncoderCopyTextureToTexture.Call( //nolint:errcheck
 		enc.handle,
-		uintptr(unsafe.Pointer(source)),
-		uintptr(unsafe.Pointer(destination)),
-		uintptr(unsafe.Pointer(copySize)),
+		pins.ptr(unsafe.Pointer(source)),
+		pins.ptr(unsafe.Pointer(destination)),
+		pins.ptr(unsafe.Pointer(copySize)),
 	)
 }
 
@@ -309,9 +312,11 @@ func (enc *CommandEncoder) Finish(desc ...*CommandBufferDescriptor) (*CommandBuf
 	if enc == nil || enc.handle == 0 {
 		return nil, &WGPUError{Op: "CommandEncoder.Finish", Message: "encoder is nil or released"}
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	var descPtr uintptr
 	if len(desc) > 0 && desc[0] != nil {
-		descPtr = uintptr(unsafe.Pointer(desc[0]))
+		descPtr = pins.ptr(unsafe.Pointer(desc[0]))
 	}
 	handle, _, _ := procCommandEncoderFinish.Call(
 		enc.handle,
@@ -386,18 +391,14 @@ func (cpe *ComputePassEncoder) SetBindGroup(groupIndex uint32, group *BindGroup,
 	if cpe == nil || cpe.handle == 0 || group == nil || group.handle == 0 {
 		return
 	}
-	var offsetsPtr uintptr
-	offsetCount := uintptr(0)
-	if len(dynamicOffsets) > 0 {
-		offsetsPtr = uintptr(unsafe.Pointer(&dynamicOffsets[0]))
-		offsetCount = uintptr(len(dynamicOffsets))
-	}
+	var pins ffiPins
+	defer pins.unpin()
 	procComputePassEncoderSetBindGroup.Call( //nolint:errcheck
 		cpe.handle,
 		uintptr(groupIndex),
 		group.handle,
-		offsetCount,
-		offsetsPtr,
+		uintptr(len(dynamicOffsets)),
+		pinSlice(&pins, dynamicOffsets),
 	)
 }
 
@@ -470,10 +471,12 @@ func (q *Queue) Submit(commands ...*CommandBuffer) (uint64, error) {
 	}
 	// wgpuQueueSubmitForIndex is a wgpu-native extension that returns WGPUSubmissionIndex (uint64).
 	// This enables callers to poll for GPU completion of a specific submission.
+	var pins ffiPins
+	defer pins.unpin()
 	submissionIndex, _, _ := procQueueSubmitForIndex.Call(
 		q.handle,
 		uintptr(len(handles)),
-		uintptr(unsafe.Pointer(&handles[0])),
+		pinSlice(&pins, handles),
 	)
 	return uint64(submissionIndex), nil
 }

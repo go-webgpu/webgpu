@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"fmt"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -15,8 +16,9 @@ type VertexAttribute struct {
 }
 
 // vertexAttributeWire is the FFI-compatible structure with converted Format.
-// Field order matches webgpu.h: format, offset, shaderLocation
+// Field order matches webgpu.h v29: nextInChain, format, offset, shaderLocation
 type vertexAttributeWire struct {
+	NextInChain    uintptr
 	Format         uint32 // converted from gputypes.VertexFormat
 	_pad1          [4]byte
 	Offset         uint64
@@ -57,14 +59,16 @@ type vertexState struct {
 }
 
 // primitiveState is the native structure for primitive assembly.
+// topology, frontFace and cullMode hold webgpu.h values (see convert.go): they are
+// uint32 so a raw gputypes value cannot be assigned without a converter.
 type primitiveState struct {
-	nextInChain      uintptr                    // 8 bytes
-	topology         gputypes.PrimitiveTopology // 4 bytes
-	stripIndexFormat gputypes.IndexFormat       // 4 bytes
-	frontFace        gputypes.FrontFace         // 4 bytes
-	cullMode         gputypes.CullMode          // 4 bytes
-	unclippedDepth   Bool                       // 4 bytes
-	_pad             [4]byte                    // 4 bytes padding
+	nextInChain      uintptr              // 8 bytes
+	topology         uint32               // 4 bytes (WGPUPrimitiveTopology)
+	stripIndexFormat gputypes.IndexFormat // 4 bytes
+	frontFace        uint32               // 4 bytes (WGPUFrontFace)
+	cullMode         uint32               // 4 bytes (WGPUCullMode)
+	unclippedDepth   Bool                 // 4 bytes
+	_pad             [4]byte              // 4 bytes padding
 }
 
 // multisampleState is the native structure for multisample state.
@@ -220,68 +224,65 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: "descriptor is nil"}
 	}
 
-	// Build vertex state
-	var entryPointBytes []byte
-	if desc.Vertex.EntryPoint != "" {
-		entryPointBytes = append([]byte(desc.Vertex.EntryPoint), 0)
+	topology, ok := toWGPUPrimitiveTopology(desc.Primitive.Topology)
+	if !ok {
+		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid primitive topology %d", desc.Primitive.Topology)}
+	}
+	frontFace, ok := toWGPUFrontFace(desc.Primitive.FrontFace)
+	if !ok {
+		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid front face %d", desc.Primitive.FrontFace)}
+	}
+	cullMode, ok := toWGPUCullMode(desc.Primitive.CullMode)
+	if !ok {
+		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid cull mode %d", desc.Primitive.CullMode)}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
+	// Build vertex state
 	nativeVertex := vertexState{
 		nextInChain:   0,
 		module:        desc.Vertex.Module.handle,
+		entryPoint:    pins.stringView(desc.Vertex.EntryPoint),
 		constantCount: 0,
 		constants:     0,
 		bufferCount:   uintptr(len(desc.Vertex.Buffers)),
 	}
 
-	if len(entryPointBytes) > 0 {
-		nativeVertex.entryPoint = StringView{
-			Data:   uintptr(unsafe.Pointer(&entryPointBytes[0])),
-			Length: uintptr(len(entryPointBytes) - 1),
-		}
-	} else {
-		nativeVertex.entryPoint = EmptyStringView()
-	}
-
 	// Convert vertex buffer layouts with StepMode and VertexFormat conversion
-	var nativeBuffers []vertexBufferLayoutWire
-	var allNativeAttrs [][]vertexAttributeWire // keep alive during FFI call
-	if len(desc.Vertex.Buffers) > 0 {
-		nativeBuffers = make([]vertexBufferLayoutWire, len(desc.Vertex.Buffers))
-		allNativeAttrs = make([][]vertexAttributeWire, len(desc.Vertex.Buffers))
-		for i, buf := range desc.Vertex.Buffers {
-			var attrsPtr uintptr
-			if buf.Attributes != nil && buf.AttributeCount > 0 {
-				// Convert attributes with format conversion
-				attrs := unsafe.Slice(buf.Attributes, buf.AttributeCount)
-				allNativeAttrs[i] = make([]vertexAttributeWire, len(attrs))
-				for j, attr := range attrs {
-					allNativeAttrs[i][j] = vertexAttributeWire{
-						Format:         toWGPUVertexFormat(attr.Format),
-						Offset:         attr.Offset,
-						ShaderLocation: attr.ShaderLocation,
-					}
+	nativeBuffers := make([]vertexBufferLayoutWire, len(desc.Vertex.Buffers))
+	for i, buf := range desc.Vertex.Buffers {
+		var nativeAttrs []vertexAttributeWire
+		if buf.Attributes != nil && buf.AttributeCount > 0 {
+			// Convert attributes with format conversion
+			attrs := unsafe.Slice(buf.Attributes, buf.AttributeCount)
+			nativeAttrs = make([]vertexAttributeWire, len(attrs))
+			for j, attr := range attrs {
+				nativeAttrs[j] = vertexAttributeWire{
+					Format:         toWGPUVertexFormat(attr.Format),
+					Offset:         attr.Offset,
+					ShaderLocation: attr.ShaderLocation,
 				}
-				attrsPtr = uintptr(unsafe.Pointer(&allNativeAttrs[i][0]))
-			}
-			nativeBuffers[i] = vertexBufferLayoutWire{
-				NextInChain:    0, // v29: required first field
-				StepMode:       toWGPUVertexStepMode(buf.StepMode),
-				ArrayStride:    buf.ArrayStride,
-				AttributeCount: buf.AttributeCount,
-				Attributes:     attrsPtr,
 			}
 		}
-		nativeVertex.buffers = uintptr(unsafe.Pointer(&nativeBuffers[0]))
+		nativeBuffers[i] = vertexBufferLayoutWire{
+			NextInChain:    0, // v29: required first field
+			StepMode:       toWGPUVertexStepMode(buf.StepMode),
+			ArrayStride:    buf.ArrayStride,
+			AttributeCount: buf.AttributeCount,
+			Attributes:     pinSlice(&pins, nativeAttrs),
+		}
 	}
+	nativeVertex.buffers = pinSlice(&pins, nativeBuffers)
 
 	// Build primitive state
 	nativePrimitive := primitiveState{
 		nextInChain:      0,
-		topology:         desc.Primitive.Topology,
+		topology:         topology,
 		stripIndexFormat: desc.Primitive.StripIndexFormat,
-		frontFace:        desc.Primitive.FrontFace,
-		cullMode:         desc.Primitive.CullMode,
+		frontFace:        frontFace,
+		cullMode:         cullMode,
 		unclippedDepth:   False,
 	}
 
@@ -308,14 +309,13 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 
 	// Build depth/stencil state if present (with format conversion)
 	var depthStencilPtr uintptr
-	var nativeDepthStencil depthStencilStateWire
 	if desc.DepthStencil != nil {
 		depthWriteOpt := OptionalBoolFalse
 		if desc.DepthStencil.DepthWriteEnabled {
 			depthWriteOpt = OptionalBoolTrue
 		}
 
-		nativeDepthStencil = depthStencilStateWire{
+		nativeDepthStencil := depthStencilStateWire{
 			nextInChain:         0,
 			format:              uint32(desc.DepthStencil.Format),
 			depthWriteEnabled:   depthWriteOpt,
@@ -328,55 +328,33 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 			depthBiasSlopeScale: desc.DepthStencil.DepthBiasSlopeScale,
 			depthBiasClamp:      desc.DepthStencil.DepthBiasClamp,
 		}
-		depthStencilPtr = uintptr(unsafe.Pointer(&nativeDepthStencil))
+		depthStencilPtr = pins.ptr(unsafe.Pointer(&nativeDepthStencil))
 	}
 
 	// Build fragment state if present
 	var fragmentPtr uintptr
-	var nativeFragment fragmentState
-	var nativeTargets []colorTargetStateWire
-	var fragEntryPointBytes []byte
-
 	if desc.Fragment != nil {
-		if desc.Fragment.EntryPoint != "" {
-			fragEntryPointBytes = append([]byte(desc.Fragment.EntryPoint), 0)
-		}
-
-		nativeFragment = fragmentState{
-			nextInChain:   0,
-			module:        desc.Fragment.Module.handle,
-			constantCount: 0,
-			constants:     0,
-			targetCount:   uintptr(len(desc.Fragment.Targets)),
-		}
-
-		if len(fragEntryPointBytes) > 0 {
-			nativeFragment.entryPoint = StringView{
-				Data:   uintptr(unsafe.Pointer(&fragEntryPointBytes[0])),
-				Length: uintptr(len(fragEntryPointBytes) - 1),
-			}
-		} else {
-			nativeFragment.entryPoint = EmptyStringView()
-		}
-
 		// Build color targets with wire format (uint64 writeMask!)
-		nativeTargets = make([]colorTargetStateWire, len(desc.Fragment.Targets))
+		nativeTargets := make([]colorTargetStateWire, len(desc.Fragment.Targets))
 		for i, target := range desc.Fragment.Targets {
 			nativeTargets[i] = colorTargetStateWire{
 				nextInChain: 0,
 				format:      uint32(target.Format),
+				blend:       pins.ptr(unsafe.Pointer(target.Blend)),
 				writeMask:   uint64(target.WriteMask), // widen to uint64
 			}
-			if target.Blend != nil {
-				nativeTargets[i].blend = uintptr(unsafe.Pointer(target.Blend))
-			}
 		}
 
-		if len(nativeTargets) > 0 {
-			nativeFragment.targets = uintptr(unsafe.Pointer(&nativeTargets[0]))
+		nativeFragment := fragmentState{
+			nextInChain:   0,
+			module:        desc.Fragment.Module.handle,
+			entryPoint:    pins.stringView(desc.Fragment.EntryPoint),
+			constantCount: 0,
+			constants:     0,
+			targetCount:   uintptr(len(desc.Fragment.Targets)),
+			targets:       pinSlice(&pins, nativeTargets),
 		}
-
-		fragmentPtr = uintptr(unsafe.Pointer(&nativeFragment))
+		fragmentPtr = pins.ptr(unsafe.Pointer(&nativeFragment))
 	}
 
 	// Build pipeline layout
@@ -399,7 +377,7 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 
 	handle, _, _ := procDeviceCreateRenderPipeline.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&nativeDesc)),
+		pins.ptr(unsafe.Pointer(&nativeDesc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: "wgpu returned null handle"}

@@ -18,15 +18,22 @@
 //     causing a non-trivial numbering gap throughout the enum.
 //   - VertexStepMode: gputypes has VertexBufferNotUsed=1 (removed in v29);
 //     v29 maps Vertex=1, Instance=2 instead of gputypes Vertex=2, Instance=3.
+//   - PrimitiveTopology, FrontFace, CullMode: gputypes v0.5+ makes the common default
+//     the Go zero value (TriangleList=0, CCW=0, None=0); webgpu.h reserves 0 for
+//     Undefined. Passing them raw inverted back-face culling (Back → Front) and turned
+//     TriangleStrip into TriangleList, because wgpu-native maps Undefined to the default.
 //
 // # Enums matching v29 exactly — use direct uint32 cast, no converter needed
 //
-//   - TextureFormat (gputypes v0.3.0 matches v29 exactly, including R16*/RG16*/RGBA16* Unorm/Snorm)
+// convert_header_test.go checks every converter and every enum below against the
+// vendored webgpu.h in testdata/upstream, so a gputypes renumbering fails the tests.
+//
+//   - TextureFormat (gputypes matches v29 exactly, including R16*/RG16*/RGBA16* Unorm/Snorm)
 //   - TextureViewDimension, TextureDimension, TextureAspect
 //   - LoadOp (Undefined=0, Load=1, Clear=2), StoreOp (Undefined=0, Store=1, Discard=2)
 //   - BlendFactor values 0x00–0x0D match v29; gputypes lacks Src1* (0x0E–0x11) but those
 //     are unused via gputypes API so no conversion is needed.
-//   - BlendOperation, PrimitiveTopology, FrontFace, CullMode
+//   - BlendOperation
 //   - All bitflags: BufferUsage, TextureUsage, ShaderStage, ColorWriteMask, MapMode
 //   - FilterMode, MipmapFilterMode, AddressMode, CompareFunction, StencilOperation
 //   - IndexFormat, PresentMode, CompositeAlphaMode, PowerPreference
@@ -246,5 +253,68 @@ func toWGPUVertexFormat(f gputypes.VertexFormat) uint32 {
 		// Unknown gputypes format value — pass through as-is.
 		// This handles future gputypes additions gracefully.
 		return uint32(f)
+	}
+}
+
+// =============================================================================
+// PrimitiveTopology conversion
+// gputypes v0.5+: TriangleList=0, PointList=1, LineList=2, LineStrip=3, TriangleStrip=4
+// wgpu-native v29: Undefined=0, PointList=1, LineList=2, LineStrip=3, TriangleList=4, TriangleStrip=5
+//
+// The PrimitiveTopology/FrontFace/CullMode converters report ok=false for values
+// outside the gputypes enum: wgpu-native panics on unknown front face and cull mode
+// values (an abort across FFI), so the caller returns an error instead.
+// =============================================================================
+
+func toWGPUPrimitiveTopology(t gputypes.PrimitiveTopology) (uint32, bool) {
+	switch t {
+	case gputypes.PrimitiveTopologyPointList:
+		return 1, true
+	case gputypes.PrimitiveTopologyLineList:
+		return 2, true
+	case gputypes.PrimitiveTopologyLineStrip:
+		return 3, true
+	case gputypes.PrimitiveTopologyTriangleList:
+		return 4, true
+	case gputypes.PrimitiveTopologyTriangleStrip:
+		return 5, true
+	default:
+		return 0, false
+	}
+}
+
+// =============================================================================
+// FrontFace conversion
+// gputypes v0.5+: CCW=0, CW=1
+// wgpu-native v29: Undefined=0, CCW=1, CW=2
+// =============================================================================
+
+func toWGPUFrontFace(f gputypes.FrontFace) (uint32, bool) {
+	switch f {
+	case gputypes.FrontFaceCCW:
+		return 1, true
+	case gputypes.FrontFaceCW:
+		return 2, true
+	default:
+		return 0, false
+	}
+}
+
+// =============================================================================
+// CullMode conversion
+// gputypes v0.5+: None=0, Front=1, Back=2
+// wgpu-native v29: Undefined=0, None=1, Front=2, Back=3
+// =============================================================================
+
+func toWGPUCullMode(m gputypes.CullMode) (uint32, bool) {
+	switch m {
+	case gputypes.CullModeNone:
+		return 1, true
+	case gputypes.CullModeFront:
+		return 2, true
+	case gputypes.CullModeBack:
+		return 3, true
+	default:
+		return 0, false
 	}
 }

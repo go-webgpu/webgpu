@@ -1,6 +1,9 @@
 package wgpu
 
-import "unsafe"
+import (
+	"sync"
+	"unsafe"
+)
 
 // ptrFromUintptr converts a uintptr to unsafe.Pointer without triggering go vet
 // "possible misuse of unsafe.Pointer" warnings. This is the standard idiom for
@@ -44,6 +47,14 @@ type Queue struct{ handle uintptr }
 type Buffer struct {
 	handle uintptr
 	device *Device // retained for Map/Poll; set by CreateBuffer
+
+	// Map state is tracked here, as wgpu-core does, because wgpu-native v29 leaves
+	// wgpuBufferGetMapState unimplemented (calling it aborts the process).
+	// mapGen identifies the current map request so a late callback from an
+	// aborted request cannot overwrite a newer one. Guarded by mapMu.
+	mapMu    sync.Mutex
+	mapState BufferMapState // zero value means Unmapped
+	mapGen   uint64
 }
 
 // Texture represents a GPU texture resource (1D, 2D, or 3D).

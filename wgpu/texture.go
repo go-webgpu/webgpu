@@ -74,11 +74,13 @@ func (t *Texture) CreateView(desc *TextureViewDescriptor) (*TextureView, error) 
 		return nil, &WGPUError{Op: "CreateView", Message: "texture is nil or released"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	var descPtr uintptr
 	if desc != nil {
 		// Convert Go-idiomatic descriptor to FFI wire format
 		wireDesc := textureViewDescriptorWire{
-			Label:           stringToStringView(desc.Label),
+			Label:           pins.stringView(desc.Label),
 			Format:          uint32(desc.Format),
 			Dimension:       uint32(desc.Dimension),
 			BaseMipLevel:    desc.BaseMipLevel,
@@ -88,7 +90,7 @@ func (t *Texture) CreateView(desc *TextureViewDescriptor) (*TextureView, error) 
 			Aspect:          desc.Aspect,
 			Usage:           uint64(desc.Usage), // bitflags, uint64 in wgpu-native
 		}
-		descPtr = uintptr(unsafe.Pointer(&wireDesc))
+		descPtr = pins.ptr(unsafe.Pointer(&wireDesc))
 	}
 
 	handle, _, _ := procTextureCreateView.Call(
@@ -209,35 +211,31 @@ func (d *Device) CreateTexture(desc *TextureDescriptor) (*Texture, error) {
 		sampleCount = 1
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Convert []TextureFormat → []uint32 for FFI (values match, but wire struct needs uint32 pointer)
-	var viewFormatCount uintptr
-	var viewFormatsPtr uintptr
-	if len(desc.ViewFormats) > 0 {
-		// Convert to uint32 slice (gputypes values equal wgpu-native values)
-		wireFormats := make([]uint32, len(desc.ViewFormats))
-		for i, f := range desc.ViewFormats {
-			wireFormats[i] = uint32(f)
-		}
-		viewFormatCount = uintptr(len(wireFormats))
-		viewFormatsPtr = uintptr(unsafe.Pointer(&wireFormats[0]))
+	wireFormats := make([]uint32, len(desc.ViewFormats))
+	for i, f := range desc.ViewFormats {
+		wireFormats[i] = uint32(f)
 	}
 
 	// Convert to wire format with wgpu-native enum values
 	wireDesc := textureDescriptorWire{
-		Label:           stringToStringView(desc.Label),
+		Label:           pins.stringView(desc.Label),
 		Usage:           uint64(desc.Usage), // bitflags, uint64 in wgpu-native
 		Dimension:       uint32(desc.Dimension),
 		Size:            desc.Size,
 		Format:          uint32(desc.Format),
 		MipLevelCount:   mipLevelCount,
 		SampleCount:     sampleCount,
-		ViewFormatCount: viewFormatCount,
-		ViewFormats:     viewFormatsPtr,
+		ViewFormatCount: uintptr(len(wireFormats)),
+		ViewFormats:     pinSlice(&pins, wireFormats),
 	}
 
 	handle, _, _ := procDeviceCreateTexture.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wireDesc)),
+		pins.ptr(unsafe.Pointer(&wireDesc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateTexture", Message: "wgpu returned null handle"}
@@ -320,13 +318,15 @@ func (q *Queue) WriteTexture(dest *ImageCopyTexture, data []byte, layout *ImageD
 		BytesPerRow:  layout.BytesPerRow,
 		RowsPerImage: layout.RowsPerImage,
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procQueueWriteTexture.Call( //nolint:errcheck
 		q.handle,
-		uintptr(unsafe.Pointer(&wire)),
-		uintptr(unsafe.Pointer(&data[0])),
+		pins.ptr(unsafe.Pointer(&wire)),
+		pinSlice(&pins, data),
 		uintptr(len(data)),
-		uintptr(unsafe.Pointer(&wireLayout)),
-		uintptr(unsafe.Pointer(size)),
+		pins.ptr(unsafe.Pointer(&wireLayout)),
+		pins.ptr(unsafe.Pointer(size)),
 	)
 	return nil
 }
@@ -338,13 +338,15 @@ func (q *Queue) WriteTextureRaw(dest *TexelCopyTextureInfo, data []byte, layout 
 	if q == nil || q.handle == 0 || dest == nil || layout == nil || size == nil || len(data) == 0 {
 		return nil
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procQueueWriteTexture.Call( //nolint:errcheck
 		q.handle,
-		uintptr(unsafe.Pointer(dest)),
-		uintptr(unsafe.Pointer(&data[0])),
+		pins.ptr(unsafe.Pointer(dest)),
+		pinSlice(&pins, data),
 		uintptr(len(data)),
-		uintptr(unsafe.Pointer(layout)),
-		uintptr(unsafe.Pointer(size)),
+		pins.ptr(unsafe.Pointer(layout)),
+		pins.ptr(unsafe.Pointer(size)),
 	)
 	return nil
 }

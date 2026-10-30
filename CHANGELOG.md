@@ -5,6 +5,70 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+Bugs at the boundary with wgpu-native v29: some crash the process, one renders wrong, and Go
+memory handed to wgpu-native could move or be freed during the call. All are fixed, and each one
+now has a test that fails on v0.5.5.
+
+### Fixed
+
+- **Go memory passed to wgpu-native could move or be freed during the call** (every release so
+  far). Descriptors, out-params, labels, entry arrays and user data were passed as `uintptr` through
+  the `Proc` interface. Go keeps an object in place for a call only when the conversion is in the
+  argument list of an assembly function, and an interface call in between loses that. When the
+  goroutine stack grew on the way to the native call, the stack was copied, and wgpu-native read or
+  wrote the old, freed copy. Heap arrays referenced only from wire-struct fields could also be
+  collected mid-call. Out-params then came back zeroed: `Surface.GetCurrentTexture` (every frame),
+  `Adapter.Info`, `Adapter.Features`, `Device.Features`, adapter and device limits,
+  `Surface.GetCapabilities`. Descriptors could be read from freed memory. Every address passed to
+  wgpu-native is now pinned with `runtime.Pinner` for the duration of the call.
+- Windows examples load `user32`/`kernel32` through stdlib `syscall` instead of
+  `golang.org/x/sys/windows`, whose `LazyProc.Call` lacks `//go:uintptrescapes` and so had the same
+  stack-move hazard for `&msg` and the window class.
+
+- **Render pipelines with a vertex buffer aborted the process.** wgpu-native panicked with "invalid
+  vertex format for vertex attribute". The vertex attribute struct sent to wgpu-native lacked the
+  `nextInChain` field that v29 added, so every attribute was read shifted (since v0.5.0).
+- **Explicit bind group layouts aborted the process.** wgpu-native panicked with "invalid bind group
+  layout entry". This hit `CreateBindGroupLayout`, `CreatePipelineLayout` and any pipeline built on
+  them. The entry struct lacked the `bindingArraySize` field that v29 added, so the buffer, sampler
+  and texture parts were read 8 bytes early (since v0.5.0).
+- **Render passes with a depth/stencil attachment crashed** (access violation in `BeginRenderPass`).
+  The attachment struct lacked the `nextInChain` field that v29 added (since v0.5.0).
+- **`Buffer.MapState()` and `MappedRange.Bytes()` aborted the process.** They called
+  `wgpuBufferGetMapState`, which wgpu-native v29 exports but does not implement. The map state is
+  now tracked in Go, from `MappedAtCreation`, `MapAsync`/`Map` and their completion, `Unmap`,
+  `Destroy` and `Release`. A late callback from an aborted map cannot overwrite a newer one.
+- **Render pipelines: cull mode, front face and strip topology were sent with the wrong values.**
+  `PrimitiveState.Topology`, `FrontFace` and `CullMode` were passed to wgpu-native without
+  conversion. Since gputypes v0.5.0 (our v0.5.1, dfbca02), gputypes numbers them from 0, while
+  `webgpu.h` reserves 0 for `Undefined`. As a result, `CullModeBack` culled front faces,
+  `CullModeFront` culled nothing, `FrontFaceCW` acted as CCW and `TriangleStrip` drew a triangle
+  list. The defaults (TriangleList, CCW, None) worked by accident. These values now go through
+  converters, and `CreateRenderPipeline` returns an error for values outside the enums instead of
+  letting wgpu-native abort.
+- `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
+  bytes held whatever the struct padding held. It is now a full `uint32`.
+
+### Added
+
+- Upstream test data under `wgpu/testdata/upstream/`, each with its LICENSE and PROVENANCE:
+  - `webgpu.h` from the commit wgpu-native v29.0.0.0 pins;
+  - wgpu-native v29.0.0.0 `src/unimplemented.rs`.
+- No-GPU tests, run in CI:
+  - every enum converter and every enum passed by direct cast, checked against `webgpu.h`;
+  - the C layout of every struct passed to wgpu-native (65 structs), computed from `webgpu.h` and
+    compared field by field (offset and size);
+  - a guard that the binding calls none of the `unimplemented!()` entry points of wgpu-native v29;
+  - the buffer map state transitions;
+  - every out-param API with a stand-in native call that grows the stack before writing;
+  - a type-checked guard that no `unsafe.Pointer` is converted to `uintptr` outside the pinning
+    helper.
+- Local-only GPU readback tests (`TestPrimitiveStateReadback`, `TestWireLayoutReadback`,
+  `TestBufferMapStateReadback`) for culling, front face, strip topology, vertex attributes, depth
+  testing, explicit bind group layouts with compute, and buffer map state.
+
 ## v0.5.5 (2026-08-02)
 
 ### Changed

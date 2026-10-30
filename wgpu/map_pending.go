@@ -88,7 +88,9 @@ func (b *Buffer) mapAsyncStart(mode MapMode, offset, size uint64) (*mapRequest, 
 
 	req := &mapRequest{
 		done: make(chan struct{}),
+		buf:  b,
 	}
+	req.gen, req.tracked = b.mapStateBegin()
 
 	mapRequestsMu.Lock()
 	mapRequestID++
@@ -104,12 +106,14 @@ func (b *Buffer) mapAsyncStart(mode MapMode, offset, size uint64) (*mapRequest, 
 		Userdata2:   0,
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	procBufferMapAsync.Call( //nolint:errcheck
 		b.handle,
 		uintptr(mode),
 		uintptr(offset),
 		uintptr(size),
-		uintptr(unsafe.Pointer(&callbackInfo)),
+		pins.ptr(unsafe.Pointer(&callbackInfo)),
 	)
 
 	return req, nil

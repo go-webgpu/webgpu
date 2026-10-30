@@ -52,6 +52,13 @@ type mapRequest struct {
 	done    chan struct{}
 	status  MapAsyncStatus
 	message string
+
+	// buf and gen link the request to the buffer's tracked map state; tracked is
+	// false when the buffer was not Unmapped at MapAsync time (wgpu-native fails
+	// such a request, and the existing state must stay).
+	buf     *Buffer
+	gen     uint64
+	tracked bool
 }
 
 var (
@@ -81,9 +88,51 @@ func handleMapCallback(status uintptr, message StringView, userdata1 uintptr) ui
 	if ok && req != nil {
 		req.status = MapAsyncStatus(status)
 		req.message = stringViewToString(message)
+		// Resolve the tracked state before close, so a waiter sees Mapped.
+		if req.tracked {
+			req.buf.mapStateResolve(req.gen, req.status == MapAsyncStatusSuccess)
+		}
 		close(req.done)
 	}
 	return 0
+}
+
+// mapStateBegin moves an Unmapped buffer to Pending for a new map request and
+// returns the request's generation. ok is false if the buffer is already Pending
+// or Mapped.
+func (b *Buffer) mapStateBegin() (gen uint64, ok bool) {
+	b.mapMu.Lock()
+	defer b.mapMu.Unlock()
+	if b.mapState != 0 && b.mapState != BufferMapStateUnmapped {
+		return 0, false
+	}
+	b.mapGen++
+	b.mapState = BufferMapStatePending
+	return b.mapGen, true
+}
+
+// mapStateResolve records the outcome of the map request with generation gen.
+// A stale request (the buffer was unmapped, destroyed or mapped again since) is ignored.
+func (b *Buffer) mapStateResolve(gen uint64, success bool) {
+	b.mapMu.Lock()
+	defer b.mapMu.Unlock()
+	if gen != b.mapGen || b.mapState != BufferMapStatePending {
+		return
+	}
+	if success {
+		b.mapState = BufferMapStateMapped
+	} else {
+		b.mapState = BufferMapStateUnmapped
+	}
+}
+
+// mapStateSet sets the state directly (MappedAtCreation, Unmap, Destroy, Release)
+// and invalidates any pending request.
+func (b *Buffer) mapStateSet(state BufferMapState) {
+	b.mapMu.Lock()
+	defer b.mapMu.Unlock()
+	b.mapGen++
+	b.mapState = state
 }
 
 // initMapCallback creates the platform-correct C callback function pointer.
@@ -123,21 +172,27 @@ func (d *Device) CreateBuffer(desc *BufferDescriptor) (*Buffer, error) {
 	if desc == nil {
 		return nil, &WGPUError{Op: "CreateBuffer", Message: "descriptor is nil"}
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	wire := bufferDescriptorWire{
-		Label:            stringToStringView(desc.Label),
+		Label:            pins.stringView(desc.Label),
 		Usage:            desc.Usage,
 		Size:             desc.Size,
 		MappedAtCreation: boolToWGPU(desc.MappedAtCreation),
 	}
 	handle, _, _ := procDeviceCreateBuffer.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateBuffer", Message: "wgpu returned null handle"}
 	}
 	trackResource(handle, "Buffer")
-	return &Buffer{handle: handle, device: d}, nil
+	b := &Buffer{handle: handle, device: d}
+	if desc.MappedAtCreation {
+		b.mapState = BufferMapStateMapped
+	}
+	return b, nil
 }
 
 // GetMappedRange returns a pointer to the mapped buffer data.
@@ -169,6 +224,8 @@ func (b *Buffer) Unmap() error {
 		return nil
 	}
 	procBufferUnmap.Call(b.handle) //nolint:errcheck
+	// Unmapping a Pending buffer aborts its request; the late callback is stale.
+	b.mapStateSet(BufferMapStateUnmapped)
 	// wgpu-native returns void for wgpuBufferUnmap; always nil per WebGPU spec.
 	return nil
 }
@@ -198,6 +255,7 @@ func (b *Buffer) Destroy() {
 	mustInit()
 	if b.handle != 0 {
 		procBufferDestroy.Call(b.handle) //nolint:errcheck
+		b.mapStateSet(BufferMapStateUnmapped)
 	}
 }
 
@@ -207,6 +265,7 @@ func (b *Buffer) Release() {
 		untrackResource(b.handle)
 		procBufferRelease.Call(b.handle) //nolint:errcheck
 		b.handle = 0
+		b.mapStateSet(BufferMapStateUnmapped)
 	}
 }
 
@@ -218,11 +277,13 @@ func (q *Queue) WriteBuffer(buffer *Buffer, offset uint64, data []byte) error {
 	if q == nil || q.handle == 0 || buffer == nil || buffer.handle == 0 || len(data) == 0 {
 		return nil
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procQueueWriteBuffer.Call( //nolint:errcheck
 		q.handle,
 		buffer.handle,
 		uintptr(offset),
-		uintptr(unsafe.Pointer(&data[0])),
+		pinSlice(&pins, data),
 		uintptr(len(data)),
 	)
 	return nil
@@ -235,11 +296,13 @@ func (q *Queue) WriteBufferRaw(buffer *Buffer, offset uint64, data unsafe.Pointe
 	if q == nil || q.handle == 0 || buffer == nil || buffer.handle == 0 || size == 0 {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procQueueWriteBuffer.Call( //nolint:errcheck
 		q.handle,
 		buffer.handle,
 		uintptr(offset),
-		uintptr(data),
+		pins.ptr(data),
 		uintptr(size),
 	)
 }
@@ -255,13 +318,20 @@ func (b *Buffer) Usage() gputypes.BufferUsage {
 }
 
 // MapState returns the current mapping state of this buffer.
+//
+// The state is tracked in Go from CreateBuffer (MappedAtCreation), MapAsync/Map,
+// their completion, Unmap, Destroy and Release, without a native call:
+// wgpu-native v29 leaves wgpuBufferGetMapState unimplemented.
 func (b *Buffer) MapState() BufferMapState {
-	mustInit()
 	if b == nil || b.handle == 0 {
 		return BufferMapStateUnmapped
 	}
-	state, _, _ := procBufferGetMapState.Call(b.handle)
-	return BufferMapState(state)
+	b.mapMu.Lock()
+	defer b.mapMu.Unlock()
+	if b.mapState == 0 {
+		return BufferMapStateUnmapped
+	}
+	return b.mapState
 }
 
 // Handle returns the underlying handle. For advanced use only.

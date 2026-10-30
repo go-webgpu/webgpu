@@ -84,28 +84,26 @@ func (d *Device) CreatePipelineLayout(desc *PipelineLayoutDescriptor) (*Pipeline
 		return nil, &WGPUError{Op: "CreatePipelineLayout", Message: "descriptor is nil"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Convert []*BindGroupLayout → []uintptr handles
-	var layoutsPtr uintptr
-	var handles []uintptr
-	if len(desc.BindGroupLayouts) > 0 {
-		handles = make([]uintptr, len(desc.BindGroupLayouts))
-		for i, l := range desc.BindGroupLayouts {
-			if l != nil {
-				handles[i] = l.handle
-			}
+	handles := make([]uintptr, len(desc.BindGroupLayouts))
+	for i, l := range desc.BindGroupLayouts {
+		if l != nil {
+			handles[i] = l.handle
 		}
-		layoutsPtr = uintptr(unsafe.Pointer(&handles[0]))
 	}
 
 	wire := pipelineLayoutDescriptorWire{
-		Label:                stringToStringView(desc.Label),
+		Label:                pins.stringView(desc.Label),
 		BindGroupLayoutCount: uintptr(len(desc.BindGroupLayouts)),
-		BindGroupLayouts:     layoutsPtr,
+		BindGroupLayouts:     pinSlice(&pins, handles),
 	}
 
 	handle, _, _ := procDeviceCreatePipelineLayout.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreatePipelineLayout", Message: "wgpu returned null handle"}
@@ -150,18 +148,12 @@ func (d *Device) CreateComputePipeline(desc *ComputePipelineDescriptor) (*Comput
 		return nil, &WGPUError{Op: "CreateComputePipeline", Message: "shader module is nil"}
 	}
 
-	entryPointBytes := []byte(desc.EntryPoint)
+	var pins ffiPins
+	defer pins.unpin()
 
 	compute := ProgrammableStageDescriptor{
-		Module: desc.Module.handle,
-	}
-	if len(entryPointBytes) > 0 {
-		compute.EntryPoint = StringView{
-			Data:   uintptr(unsafe.Pointer(&entryPointBytes[0])),
-			Length: uintptr(len(entryPointBytes)),
-		}
-	} else {
-		compute.EntryPoint = EmptyStringView()
+		Module:     desc.Module.handle,
+		EntryPoint: pins.stringView(desc.EntryPoint),
 	}
 
 	var layoutHandle uintptr
@@ -170,14 +162,14 @@ func (d *Device) CreateComputePipeline(desc *ComputePipelineDescriptor) (*Comput
 	}
 
 	wire := computePipelineDescriptorWire{
-		Label:   stringToStringView(desc.Label),
+		Label:   pins.stringView(desc.Label),
 		Layout:  layoutHandle,
 		Compute: compute,
 	}
 
 	handle, _, _ := procDeviceCreateComputePipeline.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateComputePipeline", Message: "wgpu returned null handle"}
