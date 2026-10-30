@@ -3,6 +3,7 @@
 package wgpu
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,13 @@ uint64_t probe_callback_info(void *instance, void *options, CallbackInfo info) {
 uint64_t probe_string_view(void *encoder, StringView label) {
 	(void)encoder;
 	return label.length == 6 && label.data[0] == 'm' && label.data[5] == 'r';
+}
+typedef struct {
+	void *nextInChain; StringView vendor, architecture, device, description;
+	uint32_t backendType, adapterType, vendorID, deviceID, subgroupMinSize, subgroupMaxSize;
+} AdapterInfo;
+uint64_t probe_adapter_info(AdapterInfo info) {
+	return (uint64_t)info.vendorID + info.description.length * 0x100000000ull + info.subgroupMaxSize * 0x1000000000000ull;
 }
 `
 
@@ -93,4 +101,27 @@ func TestABIByValueStructProbe(t *testing.T) {
 	if got != 1 {
 		t.Errorf("StringView by value: callee did not see the label %q", "marker")
 	}
+
+	// 96 bytes, as wgpuAdapterInfoFreeMembers takes it: 12 stack slots on SysV amd64.
+	ai := lib.NewProc("probe_adapter_info")
+	ai.(byValueProc).setByValue(map[int]*types.TypeDescriptor{0: adapterInfoArgType})
+	adapter := AdapterInfo{VendorID: 0x10de, Description: pins.stringView("probe"), SubgroupMaxSize: 64}
+	got, _, err = callRecovered(ai, pins.ptr(unsafe.Pointer(&adapter)))
+	if err != nil {
+		t.Fatalf("AdapterInfo by value: %v", err)
+	}
+	if want := uintptr(0x10de) + 5<<32 + 64<<48; got != want {
+		t.Errorf("AdapterInfo by value: callee read %#x, want %#x", got, want)
+	}
+}
+
+// callRecovered turns a panic inside the loader into an error, so one failing shape
+// does not hide the others.
+func callRecovered(p Proc, args ...uintptr) (r uintptr, r2 uintptr, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("loader panicked: %v", v)
+		}
+	}()
+	return p.Call(args...)
 }
