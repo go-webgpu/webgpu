@@ -29,16 +29,18 @@ func (d *Device) CreateQuerySet(desc *QuerySetDescriptor) (*QuerySet, error) {
 		return nil, &WGPUError{Op: "CreateQuerySet", Message: "descriptor is nil"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	nativeDesc := querySetDescriptor{
 		nextInChain: 0,
-		label:       stringToStringView(desc.Label),
+		label:       pins.stringView(desc.Label),
 		queryType:   desc.Type,
 		count:       desc.Count,
 	}
 
 	handle, _, _ := procDeviceCreateQuerySet.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&nativeDesc)),
+		pins.ptr(unsafe.Pointer(&nativeDesc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateQuerySet", Message: "wgpu returned null handle"}

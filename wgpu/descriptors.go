@@ -1,28 +1,10 @@
 package wgpu
 
-import (
-	"unsafe"
-
-	"github.com/gogpu/gputypes"
-)
+import "github.com/gogpu/gputypes"
 
 // =============================================================================
 // Helper functions for public → wire conversion
 // =============================================================================
-
-// stringToStringView converts a Go string to a wgpu-native StringView.
-// The returned StringView points to the string's backing data — the string
-// must remain alive for the duration of any FFI call using the result.
-func stringToStringView(s string) StringView {
-	if len(s) == 0 {
-		return EmptyStringView()
-	}
-	b := []byte(s)
-	return StringView{
-		Data:   uintptr(unsafe.Pointer(&b[0])),
-		Length: uintptr(len(b)),
-	}
-}
 
 // boolToWGPU converts a Go bool to a WebGPU WGPUBool (uint32).
 func boolToWGPU(b bool) Bool {

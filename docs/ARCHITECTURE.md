@@ -98,6 +98,31 @@ All wgpu-native functions are loaded once at `Init()` time via platform-specific
 
 Procedures are package-level variables (`procCreateInstance`, `procDeviceGetQueue`, etc.) used directly in method bodies.
 
+### Passing Go memory: pin every address (`ffi_pin.go`)
+
+`Proc.Call` takes `uintptr` arguments and is an interface method, so Go frames run between the
+conversion at the call site and the syscall. Go's guarantee for `uintptr(unsafe.Pointer(p))` (the
+object stays in place and alive) holds only when the conversion is in the argument list of an
+assembly or `//go:uintptrescapes` function, and the interface call hides that even where the loader
+ends in `syscall.LazyProc.Call`. Without it, a stack object moves when the stack grows on the way to
+the native call, and a heap array referenced only from a wire-struct field may be freed.
+
+So every Go address handed to wgpu-native goes through `ffiPins` (`runtime.Pinner`):
+
+```go
+var pins ffiPins
+defer pins.unpin()
+wire := bindGroupDescriptorWire{
+    Label:   pins.stringView(desc.Label),
+    Entries: pinSlice(&pins, wireEntries),
+}
+handle, _, _ := procDeviceCreateBindGroup.Call(d.handle, pins.ptr(unsafe.Pointer(&wire)))
+```
+
+`TestABIFFIAddressesPinned` type-checks the package and fails on any `unsafe.Pointer` → `uintptr`
+conversion outside `ffi_pin.go`. `TestABIStackGrowth*` checks every out-param API with a stand-in
+native call that grows the stack before it writes.
+
 ---
 
 ## Struct Layout Contract

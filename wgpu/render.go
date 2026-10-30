@@ -24,7 +24,7 @@ type renderPassColorAttachment struct {
 	nextInChain   uintptr // 8 bytes
 	view          uintptr // 8 bytes (WGPUTextureView)
 	depthSlice    uint32  // 4 bytes - MUST be DepthSliceUndefined for 2D!
-	_pad1         [4]byte // 4 bytes padding
+	_pad1         [4]byte //nolint:unused // 4 bytes padding
 	resolveTarget uintptr // 8 bytes (WGPUTextureView, nullable)
 	loadOp        uint32  // 4 bytes - wgpu-native converted value
 	storeOp       uint32  // 4 bytes - wgpu-native converted value
@@ -64,9 +64,11 @@ type RenderPassDepthStencilAttachment struct {
 	StencilReadOnly   bool
 }
 
-// renderPassDepthStencilAttachment is the native structure (40 bytes).
+// renderPassDepthStencilAttachment is the native structure (48 bytes).
+// v29 added nextInChain as the first field.
 // Uses uint32 for LoadOp/StoreOp with wgpu-native converted values.
 type renderPassDepthStencilAttachment struct {
+	nextInChain       uintptr
 	view              uintptr
 	depthLoadOp       uint32 // wgpu-native converted value
 	depthStoreOp      uint32 // wgpu-native converted value
@@ -124,6 +126,9 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 		return nil, &WGPUError{Op: "BeginRenderPass", Message: "no color attachments"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Build native color attachments
 	nativeColorAttachments := make([]renderPassColorAttachment, len(desc.ColorAttachments))
 	for i, ca := range desc.ColorAttachments {
@@ -150,7 +155,6 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 
 	// Build depth/stencil attachment if present
 	var depthStencilPtr uintptr
-	var nativeDepthStencil renderPassDepthStencilAttachment
 	if desc.DepthStencilAttachment != nil {
 		depthRO := False
 		if desc.DepthStencilAttachment.DepthReadOnly {
@@ -161,7 +165,7 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 			stencilRO = True
 		}
 
-		nativeDepthStencil = renderPassDepthStencilAttachment{
+		nativeDepthStencil := renderPassDepthStencilAttachment{
 			view:              desc.DepthStencilAttachment.View.handle,
 			depthLoadOp:       uint32(desc.DepthStencilAttachment.DepthLoadOp),
 			depthStoreOp:      uint32(desc.DepthStencilAttachment.DepthStoreOp),
@@ -172,27 +176,26 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 			stencilClearValue: desc.DepthStencilAttachment.StencilClearValue,
 			stencilReadOnly:   stencilRO,
 		}
-		depthStencilPtr = uintptr(unsafe.Pointer(&nativeDepthStencil))
+		depthStencilPtr = pins.ptr(unsafe.Pointer(&nativeDepthStencil))
 	}
 
 	// Build timestamp writes if present (v29: passTimestampWrites with nextInChain)
 	var timestampWritesPtr uintptr
-	var nativeTimestampWrites passTimestampWrites
 	if desc.TimestampWrites != nil {
-		nativeTimestampWrites = passTimestampWrites{
+		nativeTimestampWrites := passTimestampWrites{
 			nextInChain:               0,
 			querySet:                  desc.TimestampWrites.QuerySet.handle,
 			beginningOfPassWriteIndex: desc.TimestampWrites.BeginningOfPassWriteIndex,
 			endOfPassWriteIndex:       desc.TimestampWrites.EndOfPassWriteIndex,
 		}
-		timestampWritesPtr = uintptr(unsafe.Pointer(&nativeTimestampWrites))
+		timestampWritesPtr = pins.ptr(unsafe.Pointer(&nativeTimestampWrites))
 	}
 
 	nativeDesc := renderPassDescriptor{
 		nextInChain:            0,
-		label:                  stringToStringView(desc.Label),
+		label:                  pins.stringView(desc.Label),
 		colorAttachmentCount:   uintptr(len(nativeColorAttachments)),
-		colorAttachments:       uintptr(unsafe.Pointer(&nativeColorAttachments[0])),
+		colorAttachments:       pinSlice(&pins, nativeColorAttachments),
 		depthStencilAttachment: depthStencilPtr,
 		occlusionQuerySet:      0,
 		timestampWrites:        timestampWritesPtr,
@@ -200,7 +203,7 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 
 	handle, _, _ := procCommandEncoderBeginRenderPass.Call(
 		enc.handle,
-		uintptr(unsafe.Pointer(&nativeDesc)),
+		pins.ptr(unsafe.Pointer(&nativeDesc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "BeginRenderPass", Message: "wgpu returned null handle"}
@@ -225,19 +228,14 @@ func (rpe *RenderPassEncoder) SetBindGroup(groupIndex uint32, group *BindGroup, 
 		return
 	}
 
-	var offsetsPtr uintptr
-	offsetCount := uintptr(0)
-	if len(dynamicOffsets) > 0 {
-		offsetsPtr = uintptr(unsafe.Pointer(&dynamicOffsets[0]))
-		offsetCount = uintptr(len(dynamicOffsets))
-	}
-
+	var pins ffiPins
+	defer pins.unpin()
 	procRenderPassEncoderSetBindGroup.Call( //nolint:errcheck
 		rpe.handle,
 		uintptr(groupIndex),
 		group.handle,
-		offsetCount,
-		offsetsPtr,
+		uintptr(len(dynamicOffsets)),
+		pinSlice(&pins, dynamicOffsets),
 	)
 }
 
@@ -384,9 +382,11 @@ func (rpe *RenderPassEncoder) SetBlendConstant(color *Color) {
 	if rpe == nil || rpe.handle == 0 || color == nil {
 		return
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	procRenderPassEncoderSetBlendConstant.Call( //nolint:errcheck
 		rpe.handle,
-		uintptr(unsafe.Pointer(color)),
+		pins.ptr(unsafe.Pointer(color)),
 	)
 }
 
@@ -409,17 +409,15 @@ func (rpe *RenderPassEncoder) InsertDebugMarker(markerLabel string) {
 	if rpe == nil || rpe.handle == 0 {
 		return
 	}
-	labelBytes := []byte(markerLabel)
-	if len(labelBytes) == 0 {
+	if markerLabel == "" {
 		return
 	}
-	label := StringView{
-		Data:   uintptr(unsafe.Pointer(&labelBytes[0])),
-		Length: uintptr(len(labelBytes)),
-	}
+	var pins ffiPins
+	defer pins.unpin()
+	label := pins.stringView(markerLabel)
 	procRenderPassEncoderInsertDebugMarker.Call( //nolint:errcheck
 		rpe.handle,
-		uintptr(unsafe.Pointer(&label)),
+		pins.ptr(unsafe.Pointer(&label)),
 	)
 }
 
@@ -430,17 +428,15 @@ func (rpe *RenderPassEncoder) PushDebugGroup(groupLabel string) {
 	if rpe == nil || rpe.handle == 0 {
 		return
 	}
-	labelBytes := []byte(groupLabel)
-	if len(labelBytes) == 0 {
+	if groupLabel == "" {
 		return
 	}
-	label := StringView{
-		Data:   uintptr(unsafe.Pointer(&labelBytes[0])),
-		Length: uintptr(len(labelBytes)),
-	}
+	var pins ffiPins
+	defer pins.unpin()
+	label := pins.stringView(groupLabel)
 	procRenderPassEncoderPushDebugGroup.Call( //nolint:errcheck
 		rpe.handle,
-		uintptr(unsafe.Pointer(&label)),
+		pins.ptr(unsafe.Pointer(&label)),
 	)
 }
 

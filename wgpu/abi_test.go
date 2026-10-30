@@ -14,9 +14,12 @@ package wgpu
 //   - WGPULimits gained nextInChain as first field
 //   - MinUniform/StorageBufferOffsetAlignment moved after MaxStorageBufferBindingSize
 //   - WGPUStatus Success=0x01 (was 0x00 in v27)
-//   - WGPUVertexAttribute gained nextInChain (Go wire struct does NOT have it — known gap)
-//   - WGPUBindGroupLayoutEntry gained bindingArraySize (Go wire struct does NOT have it — known gap)
+//   - WGPUVertexAttribute gained nextInChain (wire struct fixed in v0.5.6)
+//   - WGPUBindGroupLayoutEntry gained bindingArraySize (wire struct fixed in v0.5.6)
+//   - WGPURenderPassDepthStencilAttachment gained nextInChain (wire struct fixed in v0.5.6)
 //   - WGPUPassTimestampWrites gained nextInChain
+//
+// abi_header_layout_test.go checks every wire struct against the vendored webgpu.h.
 
 import (
 	"testing"
@@ -837,69 +840,84 @@ func TestABIWireStructAlignment(t *testing.T) {
 		}
 	})
 
-	t.Run("vertexAttributeWire_size", func(t *testing.T) {
-		// v29 STATUS: WGPUVertexAttribute in C v29 has nextInChain as first field (32 bytes).
-		// Our vertexAttributeWire does NOT have nextInChain (24 bytes).
-		//
-		// This is a KNOWN MIGRATION GAP:
-		//   C v29 WGPUVertexAttribute:
-		//     nextInChain(8)+format(4)+pad(4)+offset(8)+shaderLocation(4)+pad(4) = 32 bytes
-		//   Go vertexAttributeWire (current):
-		//     format(4)+pad(4)+offset(8)+shaderLocation(4)+pad(4) = 24 bytes  [MISSING nextInChain]
-		//
-		// TODO(v29-migration): Add nextInChain to vertexAttributeWire when upgrading to wgpu-native v29.
-		// Tracked in: docs/dev/kanban/blocked/0010-webgpu-headers-upgrade.md
-		const gotSize = unsafe.Sizeof(vertexAttributeWire{})
-		const expectedCurrent = uintptr(24) // current Go wire (no nextInChain)
-		const expectedV29C = uintptr(32)    // C v29 target (has nextInChain)
-
-		if gotSize != expectedCurrent {
-			t.Errorf("sizeof(vertexAttributeWire) = %d, want %d (current Go layout)",
-				gotSize, expectedCurrent)
+	t.Run("vertexAttributeWire", func(t *testing.T) {
+		// C v29 WGPUVertexAttribute:
+		//   nextInChain(0)+format(8)+pad(12)+offset(16)+shaderLocation(24)+pad(28) = 32 bytes
+		// v0.5.0-v0.5.5 lacked nextInChain (24 bytes), so wgpu-native read every
+		// attribute shifted. abi_header_layout_test.go checks the same against webgpu.h.
+		var a vertexAttributeWire
+		checks := []struct {
+			name     string
+			got      uintptr
+			expected uintptr
+		}{
+			{"size", unsafe.Sizeof(a), 32},
+			{"nextInChain", unsafe.Offsetof(a.NextInChain), 0},
+			{"format", unsafe.Offsetof(a.Format), 8},
+			{"offset", unsafe.Offsetof(a.Offset), 16},
+			{"shaderLocation", unsafe.Offsetof(a.ShaderLocation), 24},
 		}
-		// Document the gap: once v29 migration is complete, this must be 32.
-		if gotSize == expectedV29C {
-			t.Log("vertexAttributeWire already matches C v29 size (32 bytes) — remove migration TODO")
-		} else {
-			t.Logf("MIGRATION GAP: vertexAttributeWire is %d bytes, C v29 target is %d bytes (missing nextInChain)",
-				gotSize, expectedV29C)
+		for _, c := range checks {
+			if c.got != c.expected {
+				t.Errorf("vertexAttributeWire.%s = %d, want %d", c.name, c.got, c.expected)
+			}
 		}
 	})
 
-	t.Run("bindGroupLayoutEntryWire_knownGap", func(t *testing.T) {
-		// v29 STATUS: WGPUBindGroupLayoutEntry in C v29 has bindingArraySize (uint32)
-		// between visibility (uint64) and buffer (bufferBindingLayoutWire).
-		//
-		// This is a KNOWN MIGRATION GAP:
-		//   C v29 layout after visibility:
-		//     bindingArraySize(4)+pad(4)+buffer(...)+sampler(...)+...
-		//   Go bindGroupLayoutEntryWire (current):
-		//     NO bindingArraySize field between visibility and buffer
-		//
-		// Impact: buffer, sampler, texture, storageTexture offsets are all shifted
-		// by -8 relative to C v29. This will cause incorrect binding when binding arrays
-		// are used (NativeFeatureTextureBindingArray).
-		//
-		// TODO(v29-migration): Add bindingArraySize uint32 + padding after Visibility
-		// in bindGroupLayoutEntryWire when upgrading to wgpu-native v29.
-		// Tracked in: docs/dev/kanban/blocked/0010-webgpu-headers-upgrade.md
-
+	t.Run("bindGroupLayoutEntryWire", func(t *testing.T) {
+		// C v29 WGPUBindGroupLayoutEntry:
+		//   nextInChain(0)+binding(8)+pad(12)+visibility(16)+bindingArraySize(24)+pad(28)
+		//   +buffer(32, 24 B)+sampler(56, 16 B)+texture(72, 24 B)+storageTexture(96, 24 B) = 120 bytes
+		// v0.5.0-v0.5.5 lacked bindingArraySize, so every sub-layout was 8 bytes early and
+		// wgpu-native aborted with "invalid bind group layout entry".
 		var e bindGroupLayoutEntryWire
-		// Verify current layout is self-consistent (no accidental regressions)
-		visibilityOffset := unsafe.Offsetof(e.Visibility)
-		bufferOffset := uintptr(unsafe.Pointer(&e.Buffer)) - uintptr(unsafe.Pointer(&e))
-
-		// Current: visibility at some offset, buffer directly after (no bindingArraySize gap)
-		// In C v29: buffer should be at visibility+8+8 = visibility+16 (bindingArraySize+pad)
-		// Currently buffer is at visibility+8 (just uint64 visibility, no bindingArraySize)
-		expectedCurrentGap := uintptr(8) // sizeof(Visibility uint64) = 8, buffer follows directly
-		actualGap := bufferOffset - visibilityOffset
-		if actualGap != expectedCurrentGap {
-			t.Errorf("gap(Visibility→Buffer) = %d bytes, want %d (current layout without bindingArraySize)",
-				actualGap, expectedCurrentGap)
+		checks := []struct {
+			name     string
+			got      uintptr
+			expected uintptr
+		}{
+			{"size", unsafe.Sizeof(e), 120},
+			{"nextInChain", unsafe.Offsetof(e.NextInChain), 0},
+			{"binding", unsafe.Offsetof(e.Binding), 8},
+			{"visibility", unsafe.Offsetof(e.Visibility), 16},
+			{"bindingArraySize", unsafe.Offsetof(e.BindingArraySize), 24},
+			{"buffer", unsafe.Offsetof(e.Buffer), 32},
+			{"sampler", unsafe.Offsetof(e.Sampler), 56},
+			{"texture", unsafe.Offsetof(e.Texture), 72},
+			{"storageTexture", unsafe.Offsetof(e.StorageTexture), 96},
 		}
-		t.Logf("MIGRATION GAP: C v29 expects gap(Visibility→Buffer)=16 bytes (bindingArraySize+pad), current Go has %d bytes",
-			actualGap)
+		for _, c := range checks {
+			if c.got != c.expected {
+				t.Errorf("bindGroupLayoutEntryWire.%s = %d, want %d", c.name, c.got, c.expected)
+			}
+		}
+	})
+
+	t.Run("renderPassDepthStencilAttachment", func(t *testing.T) {
+		// C v29 WGPURenderPassDepthStencilAttachment:
+		//   nextInChain(0)+view(8)+depthLoadOp(16)+depthStoreOp(20)+depthClearValue(24)
+		//   +depthReadOnly(28)+stencilLoadOp(32)+stencilStoreOp(36)+stencilClearValue(40)
+		//   +stencilReadOnly(44) = 48 bytes
+		// v0.5.0-v0.5.5 lacked nextInChain (40 bytes).
+		var d renderPassDepthStencilAttachment
+		checks := []struct {
+			name     string
+			got      uintptr
+			expected uintptr
+		}{
+			{"size", unsafe.Sizeof(d), 48},
+			{"nextInChain", unsafe.Offsetof(d.nextInChain), 0},
+			{"view", unsafe.Offsetof(d.view), 8},
+			{"depthLoadOp", unsafe.Offsetof(d.depthLoadOp), 16},
+			{"depthClearValue", unsafe.Offsetof(d.depthClearValue), 24},
+			{"stencilLoadOp", unsafe.Offsetof(d.stencilLoadOp), 32},
+			{"stencilReadOnly", unsafe.Offsetof(d.stencilReadOnly), 44},
+		}
+		for _, c := range checks {
+			if c.got != c.expected {
+				t.Errorf("renderPassDepthStencilAttachment.%s = %d, want %d", c.name, c.got, c.expected)
+			}
+		}
 	})
 
 	t.Run("colorTargetStateWire", func(t *testing.T) {
@@ -932,9 +950,7 @@ func TestABIWireStructAlignment(t *testing.T) {
 		// This is NOT uint32 as in the webgpu.h spec — wgpu-native uses WGPUFlags typedef.
 		// Verify the Visibility field size via its offset and the next field offset.
 		var e bindGroupLayoutEntryWire
-		visibilityOffset := unsafe.Offsetof(e.Visibility)
-		bufferOffset := uintptr(unsafe.Pointer(&e.Buffer)) - uintptr(unsafe.Pointer(&e))
-		visibilitySize := bufferOffset - visibilityOffset
+		visibilitySize := unsafe.Sizeof(e.Visibility)
 		const expectedVisibilitySize = uintptr(8) // must be uint64 = 8 bytes
 		if visibilitySize != expectedVisibilitySize {
 			t.Errorf("sizeof(Visibility in bindGroupLayoutEntryWire) = %d, want %d (must be uint64)",

@@ -66,10 +66,12 @@ func CreateInstance(desc *InstanceDescriptor) (*Instance, error) {
 
 	// Convert Go-idiomatic descriptor to wire format.
 	// When desc is nil, pass null to wgpu-native for default behavior.
+	var pins ffiPins
+	defer pins.unpin()
 	var wirePtr uintptr
 	if desc != nil {
 		wire := instanceDescriptorWire{} // zero = default, backends/flags handled by wgpu-native extensions
-		wirePtr = uintptr(unsafe.Pointer(&wire))
+		wirePtr = pins.ptr(unsafe.Pointer(&wire))
 	}
 
 	handle, _, _ := procCreateInstance.Call(wirePtr)

@@ -91,24 +91,23 @@ func (a *Adapter) RequestDevice(options *DeviceDescriptor) (*Device, error) {
 	deviceRequests[reqID] = req
 	deviceRequestsMu.Unlock()
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Convert Go-idiomatic descriptor to wire format.
 	var optionsPtr uintptr
-	var reqLimitsWire limitsWire // kept alive for the duration of the FFI call
 	if options != nil {
 		wire := deviceDescriptorWire{
-			Label: stringToStringView(options.Label),
-		}
-		if len(options.RequiredFeatures) > 0 {
-			wire.RequiredFeatureCount = uintptr(len(options.RequiredFeatures))
-			wire.RequiredFeatures = uintptr(unsafe.Pointer(&options.RequiredFeatures[0]))
+			Label:                pins.stringView(options.Label),
+			RequiredFeatureCount: uintptr(len(options.RequiredFeatures)),
+			RequiredFeatures:     pinSlice(&pins, options.RequiredFeatures),
 		}
 		if options.RequiredLimits != nil {
-			reqLimitsWire = limitsToWire(options.RequiredLimits)
-			wire.RequiredLimits = uintptr(unsafe.Pointer(&reqLimitsWire))
+			reqLimitsWire := limitsToWire(options.RequiredLimits)
+			wire.RequiredLimits = pins.ptr(unsafe.Pointer(&reqLimitsWire))
 		}
-		optionsPtr = uintptr(unsafe.Pointer(&wire))
+		optionsPtr = pins.ptr(unsafe.Pointer(&wire))
 	}
-	_ = reqLimitsWire // ensure not optimised away before the call below
 
 	// Prepare callback info
 	callbackInfo := RequestDeviceCallbackInfo{
@@ -123,7 +122,7 @@ func (a *Adapter) RequestDevice(options *DeviceDescriptor) (*Device, error) {
 	procAdapterRequestDevice.Call( //nolint:errcheck
 		a.handle,
 		optionsPtr,
-		uintptr(unsafe.Pointer(&callbackInfo)),
+		pins.ptr(unsafe.Pointer(&callbackInfo)),
 	)
 
 	// Process events until callback fires
@@ -154,9 +153,11 @@ func (a *Adapter) RequestDevice(options *DeviceDescriptor) (*Device, error) {
 // Returns zero-value Limits on failure (non-fatal: limits remain valid defaults).
 func fetchDeviceLimits(handle uintptr) Limits {
 	var wire limitsWire
+	var pins ffiPins
+	defer pins.unpin()
 	status, _, _ := procDeviceGetLimits.Call(
 		handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if WGPUStatus(status) != WGPUStatusSuccess {
 		return Limits{}
@@ -342,10 +343,10 @@ func (d *Device) Features() []FeatureName {
 
 	// Call wgpuDeviceGetFeatures to populate SupportedFeatures struct
 	var supported SupportedFeatures
-	procDeviceGetFeatures.Call( //nolint:errcheck
-		d.handle,
-		uintptr(unsafe.Pointer(&supported)),
-	)
+	var pins ffiPins
+	defer pins.unpin()
+	supportedPtr := pins.ptr(unsafe.Pointer(&supported))
+	procDeviceGetFeatures.Call(d.handle, supportedPtr) //nolint:errcheck
 
 	if supported.FeatureCount == 0 || supported.Features == 0 {
 		return nil
@@ -360,7 +361,7 @@ func (d *Device) Features() []FeatureName {
 	copy(result, features)
 
 	// Free C-allocated memory (pass pointer to struct, not individual fields)
-	procSupportedFeaturesFreeMembers.Call(uintptr(unsafe.Pointer(&supported))) //nolint:errcheck
+	procSupportedFeaturesFreeMembers.Call(supportedPtr) //nolint:errcheck
 
 	return result
 }

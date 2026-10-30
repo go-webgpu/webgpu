@@ -73,7 +73,7 @@ type bufferBindingLayoutWire struct {
 type samplerBindingLayoutWire struct {
 	NextInChain uintptr
 	Type        uint32  // wgpu-native value
-	_pad        [4]byte // padding to 8-byte alignment (C struct padding)
+	_pad        [4]byte //nolint:unused // padding to 8-byte alignment (C struct padding)
 }
 
 // textureBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
@@ -83,7 +83,7 @@ type textureBindingLayoutWire struct {
 	SampleType    uint32  // wgpu-native value
 	ViewDimension uint32  // wgpu-native value
 	Multisampled  Bool    // 4 bytes
-	_pad          [4]byte // padding to 8-byte alignment
+	_pad          [4]byte //nolint:unused // padding to 8-byte alignment
 }
 
 // storageTextureBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
@@ -93,20 +93,23 @@ type storageTextureBindingLayoutWire struct {
 	Access        uint32  // wgpu-native value
 	Format        uint32  // wgpu-native value
 	ViewDimension uint32  // wgpu-native value
-	_pad          [4]byte // padding to 8-byte alignment
+	_pad          [4]byte //nolint:unused // padding to 8-byte alignment
 }
 
 // bindGroupLayoutEntryWire is the FFI-compatible struct with converted enums.
 // CRITICAL: Visibility is uint64 because wgpu-native defines WGPUShaderStageFlags as uint64!
+// BindingArraySize (v29) is always 0: binding arrays are not exposed in the public API.
 type bindGroupLayoutEntryWire struct {
-	NextInChain    uintptr
-	Binding        uint32
-	_pad           [4]byte // padding to align Visibility to 8 bytes
-	Visibility     uint64  // WGPUShaderStageFlags = uint64 in wgpu-native!
-	Buffer         bufferBindingLayoutWire
-	Sampler        samplerBindingLayoutWire
-	Texture        textureBindingLayoutWire
-	StorageTexture storageTextureBindingLayoutWire
+	NextInChain      uintptr
+	Binding          uint32
+	_pad             [4]byte //nolint:unused // padding to align Visibility to 8 bytes
+	Visibility       uint64  // WGPUShaderStageFlags = uint64 in wgpu-native!
+	BindingArraySize uint32  // 0 = not a binding array
+	_pad2            [4]byte //nolint:unused // padding to align Buffer to 8 bytes
+	Buffer           bufferBindingLayoutWire
+	Sampler          samplerBindingLayoutWire
+	Texture          textureBindingLayoutWire
+	StorageTexture   storageTextureBindingLayoutWire
 }
 
 // toWire converts a BindGroupLayoutEntry to its wire representation.
@@ -170,7 +173,7 @@ type BindGroupEntry struct {
 type bindGroupEntryWire struct {
 	NextInChain uintptr // *ChainedStruct
 	Binding     uint32
-	_pad        [4]byte // padding for FFI alignment
+	_pad        [4]byte //nolint:unused // padding for FFI alignment
 	Buffer      uintptr // WGPUBuffer (nullable)
 	Offset      uint64
 	Size        uint64
@@ -227,22 +230,22 @@ func (d *Device) CreateBindGroupLayout(desc *BindGroupLayoutDescriptor) (*BindGr
 		return nil, &WGPUError{Op: "CreateBindGroupLayout", Message: "descriptor is nil"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	var wireDesc bindGroupLayoutDescriptorWire
-	wireDesc.Label = stringToStringView(desc.Label)
+	wireDesc.Label = pins.stringView(desc.Label)
 	wireDesc.EntryCount = uintptr(len(desc.Entries))
 
-	var wireEntries []bindGroupLayoutEntryWire
-	if len(desc.Entries) > 0 {
-		wireEntries = make([]bindGroupLayoutEntryWire, len(desc.Entries))
-		for i := range desc.Entries {
-			wireEntries[i] = desc.Entries[i].toWire()
-		}
-		wireDesc.Entries = uintptr(unsafe.Pointer(&wireEntries[0]))
+	wireEntries := make([]bindGroupLayoutEntryWire, len(desc.Entries))
+	for i := range desc.Entries {
+		wireEntries[i] = desc.Entries[i].toWire()
 	}
+	wireDesc.Entries = pinSlice(&pins, wireEntries)
 
 	handle, _, _ := procDeviceCreateBindGroupLayout.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wireDesc)),
+		pins.ptr(unsafe.Pointer(&wireDesc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateBindGroupLayout", Message: "wgpu returned null handle"}
@@ -287,27 +290,25 @@ func (d *Device) CreateBindGroup(desc *BindGroupDescriptor) (*BindGroup, error) 
 		return nil, &WGPUError{Op: "CreateBindGroup", Message: "layout is nil"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Convert Go-idiomatic entries to FFI wire entries
-	var wireEntries []bindGroupEntryWire
-	var wireEntriesPtr uintptr
-	if len(desc.Entries) > 0 {
-		wireEntries = make([]bindGroupEntryWire, len(desc.Entries))
-		for i := range desc.Entries {
-			wireEntries[i] = desc.Entries[i].toWire()
-		}
-		wireEntriesPtr = uintptr(unsafe.Pointer(&wireEntries[0]))
+	wireEntries := make([]bindGroupEntryWire, len(desc.Entries))
+	for i := range desc.Entries {
+		wireEntries[i] = desc.Entries[i].toWire()
 	}
 
 	wire := bindGroupDescriptorWire{
-		Label:      stringToStringView(desc.Label),
+		Label:      pins.stringView(desc.Label),
 		Layout:     desc.Layout.handle,
 		EntryCount: uintptr(len(desc.Entries)),
-		Entries:    wireEntriesPtr,
+		Entries:    pinSlice(&pins, wireEntries),
 	}
 
 	handle, _, _ := procDeviceCreateBindGroup.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateBindGroup", Message: "wgpu returned null handle"}

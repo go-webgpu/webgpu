@@ -159,12 +159,15 @@ func (d *Device) PopErrorScopeAsync(instance *Instance) (ErrorType, string, erro
 		userdata2:   0,
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Call wgpuDevicePopErrorScope (returns WGPUFuture)
 	// nolint:errcheck // Error handling is done via callback, not return value
 	// nolint:gosec // FFI requires unsafe.Pointer conversion for struct passing
 	procDevicePopErrorScope.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&callbackInfo)),
+		pins.ptr(unsafe.Pointer(&callbackInfo)),
 	)
 
 	// Process events until callback fires

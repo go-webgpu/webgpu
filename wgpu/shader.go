@@ -29,28 +29,25 @@ func (d *Device) CreateShaderModuleWGSL(code string) (*ShaderModule, error) {
 		return nil, &WGPUError{Op: "CreateShaderModuleWGSL", Message: "shader source is empty"}
 	}
 
-	// Create WGSL source with embedded string data
-	codeBytes := []byte(code)
+	var pins ffiPins
+	defer pins.unpin()
 
 	wgslSource := ShaderSourceWGSL{
 		Chain: ChainedStruct{
 			Next:  0,
 			SType: uint32(STypeShaderSourceWGSL),
 		},
-		Code: StringView{
-			Data:   uintptr(unsafe.Pointer(&codeBytes[0])),
-			Length: uintptr(len(codeBytes)),
-		},
+		Code: pins.stringView(code),
 	}
 
 	desc := ShaderModuleDescriptor{
-		NextInChain: uintptr(unsafe.Pointer(&wgslSource)),
+		NextInChain: pins.ptr(unsafe.Pointer(&wgslSource)),
 		Label:       EmptyStringView(),
 	}
 
 	handle, _, _ := procDeviceCreateShaderModule.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&desc)),
+		pins.ptr(unsafe.Pointer(&desc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateShaderModuleWGSL", Message: "wgpu returned null handle"}
@@ -72,9 +69,11 @@ func (d *Device) CreateShaderModule(desc *ShaderModuleDescriptor) (*ShaderModule
 	if desc == nil {
 		return nil, &WGPUError{Op: "CreateShaderModule", Message: "descriptor is nil"}
 	}
+	var pins ffiPins
+	defer pins.unpin()
 	handle, _, _ := procDeviceCreateShaderModule.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(desc)),
+		pins.ptr(unsafe.Pointer(desc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateShaderModule", Message: "wgpu returned null handle"}
@@ -129,6 +128,9 @@ func (d *Device) CreateShaderModuleSPIRV(label string, spirv []uint32) (*ShaderM
 		return nil, &WGPUError{Op: "CreateShaderModuleSPIRV", Message: "SPIR-V bytecode is empty"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	spirvSource := struct {
 		Chain    ChainedStruct
 		Code     uintptr // *uint32
@@ -139,18 +141,18 @@ func (d *Device) CreateShaderModuleSPIRV(label string, spirv []uint32) (*ShaderM
 			Next:  0,
 			SType: uint32(STypeShaderSourceSPIRV),
 		},
-		Code:     uintptr(unsafe.Pointer(&spirv[0])),
+		Code:     pinSlice(&pins, spirv),
 		CodeSize: uint32(len(spirv)),
 	}
 
 	desc := ShaderModuleDescriptor{
-		NextInChain: uintptr(unsafe.Pointer(&spirvSource)),
-		Label:       stringToStringView(label),
+		NextInChain: pins.ptr(unsafe.Pointer(&spirvSource)),
+		Label:       pins.stringView(label),
 	}
 
 	handle, _, _ := procDeviceCreateShaderModule.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&desc)),
+		pins.ptr(unsafe.Pointer(&desc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateShaderModuleSPIRV", Message: "wgpu returned null handle"}

@@ -43,7 +43,7 @@ type RequestAdapterOptions struct {
 type requestAdapterOptionsWire struct {
 	NextInChain          uintptr // *ChainedStruct
 	FeatureLevel         FeatureLevel
-	PowerPreference      gputypes.PowerPreference
+	PowerPreference      uint32 // WGPUPowerPreference; gputypes.PowerPreference is uint8
 	ForceFallbackAdapter Bool
 	BackendType          BackendType // v29: select specific backend
 	CompatibleSurface    uintptr     // WGPUSurface
@@ -133,6 +133,9 @@ func (i *Instance) RequestAdapter(options *RequestAdapterOptions) (*Adapter, err
 	adapterRequests[reqID] = req
 	adapterRequestsMu.Unlock()
 
+	var pins ffiPins
+	defer pins.unpin()
+
 	// Convert Go-idiomatic options to wire format.
 	var optionsPtr uintptr
 	if options != nil {
@@ -142,11 +145,11 @@ func (i *Instance) RequestAdapter(options *RequestAdapterOptions) (*Adapter, err
 		}
 		wire := requestAdapterOptionsWire{
 			FeatureLevel:         FeatureLevelCore,
-			PowerPreference:      options.PowerPreference,
+			PowerPreference:      uint32(options.PowerPreference),
 			ForceFallbackAdapter: boolToWGPU(options.ForceFallbackAdapter),
 			CompatibleSurface:    surfaceHandle,
 		}
-		optionsPtr = uintptr(unsafe.Pointer(&wire))
+		optionsPtr = pins.ptr(unsafe.Pointer(&wire))
 	}
 
 	// Prepare callback info
@@ -163,7 +166,7 @@ func (i *Instance) RequestAdapter(options *RequestAdapterOptions) (*Adapter, err
 	procInstanceRequestAdapter.Call( //nolint:errcheck
 		i.handle,
 		optionsPtr,
-		uintptr(unsafe.Pointer(&callbackInfo)),
+		pins.ptr(unsafe.Pointer(&callbackInfo)),
 	)
 
 	// Process events until callback fires
@@ -194,9 +197,11 @@ func (i *Instance) RequestAdapter(options *RequestAdapterOptions) (*Adapter, err
 // Returns zero-value Limits on failure (non-fatal: limits remain valid defaults).
 func fetchAdapterLimits(handle uintptr) Limits {
 	var wire limitsWire
+	var pins ffiPins
+	defer pins.unpin()
 	status, _, _ := procAdapterGetLimits.Call(
 		handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if WGPUStatus(status) != WGPUStatusSuccess {
 		return Limits{}
@@ -426,10 +431,10 @@ func (a *Adapter) Features() []FeatureName {
 
 	// Single call: wgpu fills WGPUSupportedFeatures with C-allocated array
 	var sf SupportedFeatures
-	procAdapterGetFeatures.Call( //nolint:errcheck
-		a.handle,
-		uintptr(unsafe.Pointer(&sf)),
-	)
+	var pins ffiPins
+	defer pins.unpin()
+	sfPtr := pins.ptr(unsafe.Pointer(&sf))
+	procAdapterGetFeatures.Call(a.handle, sfPtr) //nolint:errcheck
 
 	if sf.FeatureCount == 0 || sf.Features == 0 {
 		return nil
@@ -445,7 +450,7 @@ func (a *Adapter) Features() []FeatureName {
 	}
 
 	// Free C-allocated memory
-	procSupportedFeaturesFreeMembers.Call(uintptr(unsafe.Pointer(&sf))) //nolint:errcheck
+	procSupportedFeaturesFreeMembers.Call(sfPtr) //nolint:errcheck
 
 	return features
 }
@@ -484,10 +489,10 @@ func (a *Adapter) Info() (*AdapterInfoGo, error) {
 
 	// Get native adapter info
 	var nativeInfo AdapterInfo
-	status, _, _ := procAdapterGetInfo.Call(
-		a.handle,
-		uintptr(unsafe.Pointer(&nativeInfo)),
-	)
+	var pins ffiPins
+	defer pins.unpin()
+	infoPtr := pins.ptr(unsafe.Pointer(&nativeInfo))
+	status, _, _ := procAdapterGetInfo.Call(a.handle, infoPtr)
 
 	if WGPUStatus(status) != WGPUStatusSuccess {
 		return nil, &WGPUError{Op: "Adapter.Info", Message: "operation failed"}
@@ -516,7 +521,7 @@ func (a *Adapter) Info() (*AdapterInfoGo, error) {
 	}
 
 	// Free C memory allocated by wgpu-native
-	procAdapterInfoFreeMembers.Call(uintptr(unsafe.Pointer(&nativeInfo))) //nolint:errcheck
+	procAdapterInfoFreeMembers.Call(infoPtr) //nolint:errcheck
 
 	return info, nil
 }

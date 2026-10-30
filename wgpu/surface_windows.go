@@ -35,14 +35,16 @@ func (inst *Instance) CreateSurfaceFromWindowsHWND(hinstance, hwnd uintptr) (*Su
 	}
 
 	// Build WGPUSurfaceDescriptor with source chained
+	var pins ffiPins
+	defer pins.unpin()
 	desc := surfaceDescriptor{
-		nextInChain: uintptr(unsafe.Pointer(&source)),
+		nextInChain: pins.ptr(unsafe.Pointer(&source)),
 		label:       EmptyStringView(),
 	}
 
 	handle, _, _ := procInstanceCreateSurface.Call(
 		inst.handle,
-		uintptr(unsafe.Pointer(&desc)),
+		pins.ptr(unsafe.Pointer(&desc)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateSurface", Message: "failed to create surface"}

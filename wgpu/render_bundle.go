@@ -50,28 +50,28 @@ func (d *Device) CreateRenderBundleEncoder(desc *RenderBundleEncoderDescriptor) 
 		return nil, &WGPUError{Op: "CreateRenderBundleEncoder", Message: "descriptor is nil"}
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
+
+	// Convert color formats to uint32 (TextureFormat values equal webgpu.h; see convert_header_test.go)
+	convertedFormats := make([]uint32, len(desc.ColorFormats))
+	for i, f := range desc.ColorFormats {
+		convertedFormats[i] = uint32(f)
+	}
+
 	wire := renderBundleEncoderDescriptorWire{
-		label:              stringToStringView(desc.Label),
+		label:              pins.stringView(desc.Label),
 		colorFormatCount:   uintptr(len(desc.ColorFormats)),
+		colorFormats:       pinSlice(&pins, convertedFormats),
 		depthStencilFormat: uint32(desc.DepthStencilFormat),
 		sampleCount:        desc.SampleCount,
 		depthReadOnly:      boolToWGPU(desc.DepthReadOnly),
 		stencilReadOnly:    boolToWGPU(desc.StencilReadOnly),
 	}
 
-	// Convert color formats to uint32 (gputypes v0.3.0 values equal wgpu-native v29 values)
-	var convertedFormats []uint32
-	if len(desc.ColorFormats) > 0 {
-		convertedFormats = make([]uint32, len(desc.ColorFormats))
-		for i, f := range desc.ColorFormats {
-			convertedFormats[i] = uint32(f)
-		}
-		wire.colorFormats = uintptr(unsafe.Pointer(&convertedFormats[0]))
-	}
-
 	handle, _, _ := procDeviceCreateRenderBundleEncoder.Call(
 		d.handle,
-		uintptr(unsafe.Pointer(&wire)),
+		pins.ptr(unsafe.Pointer(&wire)),
 	)
 	if handle == 0 {
 		return nil, &WGPUError{Op: "CreateRenderBundleEncoder", Message: "wgpu returned null handle"}
@@ -105,16 +105,14 @@ func (rbe *RenderBundleEncoder) SetBindGroup(groupIndex uint32, group *BindGroup
 	if rbe == nil || rbe.handle == 0 || group == nil || group.handle == 0 {
 		return
 	}
-	var offsetsPtr uintptr
-	if len(dynamicOffsets) > 0 {
-		offsetsPtr = uintptr(unsafe.Pointer(&dynamicOffsets[0]))
-	}
+	var pins ffiPins
+	defer pins.unpin()
 	procRenderBundleEncoderSetBindGroup.Call( //nolint:errcheck
 		rbe.handle,
 		uintptr(groupIndex),
 		group.handle,
 		uintptr(len(dynamicOffsets)),
-		offsetsPtr,
+		pinSlice(&pins, dynamicOffsets),
 	)
 }
 
@@ -213,9 +211,11 @@ func (rbe *RenderBundleEncoder) Finish(desc ...*RenderBundleDescriptor) *RenderB
 		return nil
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	var descPtr uintptr
 	if len(desc) > 0 && desc[0] != nil {
-		descPtr = uintptr(unsafe.Pointer(desc[0]))
+		descPtr = pins.ptr(unsafe.Pointer(desc[0]))
 	}
 
 	handle, _, _ := procRenderBundleEncoderFinish.Call(rbe.handle, descPtr)
@@ -264,9 +264,11 @@ func (rpe *RenderPassEncoder) ExecuteBundles(bundles []*RenderBundle) {
 		handles[i] = b.handle
 	}
 
+	var pins ffiPins
+	defer pins.unpin()
 	procRenderPassEncoderExecuteBundles.Call( //nolint:errcheck
 		rpe.handle,
 		uintptr(len(handles)),
-		uintptr(unsafe.Pointer(&handles[0])),
+		pinSlice(&pins, handles),
 	)
 }

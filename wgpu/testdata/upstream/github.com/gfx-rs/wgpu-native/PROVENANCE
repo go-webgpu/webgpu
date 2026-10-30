@@ -1,0 +1,17 @@
+Upstream:  https://github.com/gfx-rs/wgpu-native
+Tag:       v29.0.0.0 (commit d2e3330ade4ae1bb238d76b485926f067e7ee64c, 2026-04-10)
+Why this:  the wgpu-native release this module targets (see UPSTREAM.md).
+Copied:    2026-10-30
+Files:     src/unimplemented.rs  (unmodified: git show v29.0.0.0:src/unimplemented.rs)
+           LICENSE.MIT, LICENSE.APACHE  (wgpu-native is dual-licensed MIT OR Apache-2.0)
+Produced:  git show from a clone of the upstream repository at the tag above.
+
+Used by:   wgpu/unimplemented_guard_test.go — lists the C entry points v29 exports as
+           unimplemented!() stubs (calling one aborts the process) and fails if the
+           binding calls any of them.
+
+Refresh (when wgpu-native is bumped):
+  1. git -C <wgpu-native clone> show <new tag>:src/unimplemented.rs > src/unimplemented.rs
+     (and the two LICENSE files from the same tag).
+  2. Update Tag, its commit and date, and Copied above.
+  3. Run: go test ./wgpu -run TestABIUnimplementedEntryPoints
