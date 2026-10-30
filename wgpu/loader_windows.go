@@ -3,6 +3,7 @@
 package wgpu
 
 import (
+	"runtime"
 	"syscall"
 
 	"github.com/go-webgpu/goffi/types"
@@ -15,8 +16,11 @@ type windowsLibrary struct {
 
 // windowsProc wraps syscall.LazyProc to implement the Proc interface.
 type windowsProc struct {
-	proc *syscall.LazyProc
+	proc    *syscall.LazyProc
+	byValue map[int]*types.TypeDescriptor // set once by declareByValue, before any call
 }
+
+func (w *windowsProc) setByValue(args map[int]*types.TypeDescriptor) { w.byValue = args }
 
 // loadLibrary loads a DLL using Windows syscall.NewLazyDLL.
 // Returns a Library interface that can be used to get procedures.
@@ -40,6 +44,9 @@ func (w *windowsLibrary) NewProc(name string) Proc {
 // Call invokes the Windows procedure with the given arguments.
 // This directly delegates to syscall.LazyProc.Call().
 func (w *windowsProc) Call(args ...uintptr) (uintptr, uintptr, error) {
+	if w.byValue != nil {
+		args = winByValueArgs(runtime.GOARCH, w.byValue, args)
+	}
 	return w.proc.Call(args...)
 }
 

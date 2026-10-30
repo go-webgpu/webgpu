@@ -25,7 +25,10 @@ type unixProc struct {
 	cif      types.CallInterface
 	cifMu    sync.Mutex
 	prepared bool
+	byValue  map[int]*types.TypeDescriptor // set once by declareByValue, before any call
 }
+
+func (u *unixProc) setByValue(args map[int]*types.TypeDescriptor) { u.byValue = args }
 
 // loadLibrary loads a shared library using goffi.LoadLibrary.
 // Returns a Library interface and an error if the library cannot be found.
@@ -90,6 +93,9 @@ func (u *unixProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 		argTypes := make([]*types.TypeDescriptor, argCount)
 		for i := 0; i < argCount; i++ {
 			argTypes[i] = types.PointerTypeDescriptor // Conservative: treat all args as uintptr
+			if t, ok := u.byValue[i]; ok {
+				argTypes[i] = t // goffi classifies it for the platform ABI
+			}
 		}
 
 		// Use platform-specific calling convention
@@ -112,6 +118,11 @@ func (u *unixProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 	argPtrs := make([]unsafe.Pointer, len(args))
 	for i := range args {
 		argPtrs[i] = unsafe.Pointer(&args[i])
+		if _, ok := u.byValue[i]; ok {
+			// A by-value struct: goffi reads the struct itself, and args[i] is its
+			// (pinned) address.
+			argPtrs[i] = ptrFromUintptr(args[i])
+		}
 	}
 
 	// Call the function

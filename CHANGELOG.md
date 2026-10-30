@@ -13,6 +13,19 @@ now has a test that fails on v0.5.5.
 
 ### Fixed
 
+- **Linux amd64 and Intel macOS: every program aborted at `RequestAdapter`** (since v0.5.0)
+  with wgpu-native's "invalid callback" panic. webgpu.h passes some structs **by value**, and the
+  binding passed a pointer to them instead. Win64 happens to pass large structs that way, so
+  Windows worked; x86-64 System V copies a struct over 16 bytes onto the stack, and both System V
+  and AArch64 pass a 16-byte struct in two registers. Affected calls: the callback info of
+  `RequestAdapter`, `RequestDevice`, `MapAsync`/`Map` and `PopErrorScope` (40 bytes; broken on
+  System V amd64), the label of `InsertDebugMarker`/`PushDebugGroup` on command and render pass
+  encoders (16 bytes; broken on Linux, macOS and Windows arm64), and the struct freed by
+  `wgpuSupportedFeaturesFreeMembers` (16 bytes), `wgpuAdapterInfoFreeMembers` and
+  `wgpuSurfaceCapabilitiesFreeMembers`. These are now passed as the platform ABI requires: as
+  struct arguments through goffi on Linux and macOS, and split into registers on Windows arm64.
+  Verified on Linux amd64 with Vulkan (lavapipe): v0.5.5's loader aborts in every GPU test, the
+  fixed one passes them.
 - **Go memory passed to wgpu-native could move or be freed during the call** (every release so
   far). Descriptors, out-params, labels, entry arrays and user data were passed as `uintptr` through
   the `Proc` interface. Go keeps an object in place for a call only when the conversion is in the
@@ -64,7 +77,11 @@ now has a test that fails on v0.5.5.
   - the buffer map state transitions;
   - every out-param API with a stand-in native call that grows the stack before writing;
   - a type-checked guard that no `unsafe.Pointer` is converted to `uintptr` outside the pinning
-    helper.
+    helper;
+  - every by-value struct parameter and return of the functions the binding calls, derived from
+    `webgpu.h` and checked against the loader's declarations;
+  - a C probe library, built at test time, called through the unix loader with those structs
+    (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`).
 - Local-only GPU readback tests (`TestPrimitiveStateReadback`, `TestWireLayoutReadback`,
   `TestBufferMapStateReadback`) for culling, front face, strip topology, vertex attributes, depth
   testing, explicit bind group layouts with compute, and buffer map state.
