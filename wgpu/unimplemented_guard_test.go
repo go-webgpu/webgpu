@@ -51,41 +51,68 @@ func TestABIUnimplementedEntryPoints(t *testing.T) {
 		t.Fatalf("parser found %d stubs but not wgpuBufferGetMapState; check the vendored file", len(stubs))
 	}
 
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sources := make(map[string]string)
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sources[f] = string(b)
-	}
-
-	procs := make(map[string]string) // Go proc variable → C symbol
-	for _, src := range sources {
-		for _, m := range newProcRE.FindAllStringSubmatch(src, -1) {
-			procs[m[1]] = m[2]
-		}
-	}
-	if len(procs) == 0 {
-		t.Fatal("no wgpuLib.NewProc declarations found")
-	}
-
-	for proc, symbol := range procs {
+	b := readBindingSources(t)
+	for proc, symbol := range b.procs {
 		if !stubs[symbol] {
 			continue
 		}
-		call := regexp.MustCompile(`\b` + proc + `\.Call\w*\(`)
-		for f, src := range sources {
-			if call.MatchString(src) {
-				t.Errorf("%s calls %s (%s), which wgpu-native v29 leaves unimplemented!() — the call aborts the process", f, proc, symbol)
-			}
+		for _, f := range b.callers(proc) {
+			t.Errorf("%s calls %s (%s), which wgpu-native v29 leaves unimplemented!() — the call aborts the process", f, proc, symbol)
 		}
 	}
+}
+
+// bindingSources is this package's non-test source, with its proc declarations.
+type bindingSources struct {
+	files map[string]string // file name → source
+	procs map[string]string // Go proc variable → C symbol
+}
+
+func readBindingSources(t *testing.T) *bindingSources {
+	t.Helper()
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &bindingSources{files: make(map[string]string), procs: make(map[string]string)}
+	for _, f := range names {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.files[f] = string(src)
+		for _, m := range newProcRE.FindAllStringSubmatch(string(src), -1) {
+			b.procs[m[1]] = m[2]
+		}
+	}
+	if len(b.procs) == 0 {
+		t.Fatal("no wgpuLib.NewProc declarations found")
+	}
+	return b
+}
+
+// callers returns the files that call proc.
+func (b *bindingSources) callers(proc string) []string {
+	call := regexp.MustCompile(`\b` + proc + `\.Call\w*\(`)
+	var out []string
+	for f, src := range b.files {
+		if call.MatchString(src) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// calledSymbols returns the C symbols the package calls.
+func (b *bindingSources) calledSymbols() map[string]bool {
+	out := make(map[string]bool)
+	for proc, symbol := range b.procs {
+		if len(b.callers(proc)) > 0 {
+			out[symbol] = true
+		}
+	}
+	return out
 }

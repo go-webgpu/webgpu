@@ -1,0 +1,96 @@
+//go:build linux || darwin
+
+package wgpu
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"github.com/go-webgpu/goffi/types"
+)
+
+// byValueProbeC mirrors the by-value shapes of webgpu.h: a callback info (40 bytes,
+// MEMORY class on SysV amd64) and a StringView (16 bytes, two registers on SysV and
+// AArch64). Each function returns what the callee received.
+const byValueProbeC = `#include <stdint.h>
+#include <stddef.h>
+typedef struct { void *nextInChain; uint32_t mode; void *callback; void *userdata1; void *userdata2; } CallbackInfo;
+typedef struct { const char *data; size_t length; } StringView;
+uint64_t probe_callback_info(void *instance, void *options, CallbackInfo info) {
+	(void)instance; (void)options;
+	return (uint64_t)(uintptr_t)info.userdata1 + (uint64_t)info.mode * 0x10000;
+}
+uint64_t probe_string_view(void *encoder, StringView label) {
+	(void)encoder;
+	return label.length == 6 && label.data[0] == 'm' && label.data[5] == 'r';
+}
+`
+
+// requireEnabled reports whether WEBGPU_REQUIRE (comma-separated) names what.
+func requireEnabled(what string) bool {
+	return slices.Contains(strings.Split(os.Getenv("WEBGPU_REQUIRE"), ","), what)
+}
+
+// buildProbeLibrary compiles byValueProbeC into a shared library in a temp dir.
+// Without a C compiler it skips, unless WEBGPU_REQUIRE contains "cc" (set in CI).
+func buildProbeLibrary(t *testing.T) string {
+	t.Helper()
+	cc := os.Getenv("CC")
+	if cc == "" {
+		cc = "cc"
+	}
+	if _, err := exec.LookPath(cc); err != nil {
+		if requireEnabled("cc") {
+			t.Fatalf("WEBGPU_REQUIRE=cc but no C compiler: %v", err)
+		}
+		t.Skipf("no C compiler (%v); set WEBGPU_REQUIRE=cc to make this a failure", err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte(byValueProbeC), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib := filepath.Join(dir, "libprobe.so")
+	if out, err := exec.Command(cc, "-shared", "-fPIC", "-O2", "-o", lib, src).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", cc, err, out)
+	}
+	return lib
+}
+
+// TestABIByValueStructProbe calls a C library through the package's own unix loader
+// with the by-value declarations the binding uses for webgpu.h.
+func TestABIByValueStructProbe(t *testing.T) {
+	lib, err := loadLibrary(buildProbeLibrary(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info := lib.NewProc("probe_callback_info")
+	info.(byValueProc).setByValue(map[int]*types.TypeDescriptor{2: callbackInfoArgType})
+	cb := RequestAdapterCallbackInfo{Mode: CallbackModeAllowProcessEvents, Callback: 0xc0de, Userdata1: 0x1234}
+	var pins ffiPins
+	defer pins.unpin()
+	got, _, err := info.Call(0x1000, 0, pins.ptr(unsafe.Pointer(&cb)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := uintptr(0x1234) + uintptr(cb.Mode)*0x10000; got != want {
+		t.Errorf("callback info by value: callee read %#x, want %#x", got, want)
+	}
+
+	sv := lib.NewProc("probe_string_view")
+	sv.(byValueProc).setByValue(map[int]*types.TypeDescriptor{1: stringViewArgType})
+	label := pins.stringView("marker")
+	got, _, err = sv.Call(0x1000, pins.ptr(unsafe.Pointer(&label)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 1 {
+		t.Errorf("StringView by value: callee did not see the label %q", "marker")
+	}
+}

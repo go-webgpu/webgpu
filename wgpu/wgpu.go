@@ -212,6 +212,7 @@ func Init() error {
 		}
 
 		initSymbols()
+		declareByValue()
 	})
 	return initErr
 }
