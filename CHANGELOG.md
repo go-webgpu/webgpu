@@ -36,9 +36,6 @@ now has a test that fails on v0.5.5.
   `Adapter.Info`, `Adapter.Features`, `Device.Features`, adapter and device limits,
   `Surface.GetCapabilities`. Descriptors could be read from freed memory. Every address passed to
   wgpu-native is now pinned with `runtime.Pinner` for the duration of the call.
-- Windows examples load `user32`/`kernel32` through stdlib `syscall` instead of
-  `golang.org/x/sys/windows`, whose `LazyProc.Call` lacks `//go:uintptrescapes` and so had the same
-  stack-move hazard for `&msg` and the window class.
 
 - **Render pipelines with a vertex buffer aborted the process.** wgpu-native panicked with "invalid
   vertex format for vertex attribute". The vertex attribute struct sent to wgpu-native lacked the

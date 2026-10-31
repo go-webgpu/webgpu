@@ -39,9 +39,7 @@ const (
 )
 
 var (
-	// stdlib syscall, not x/sys/windows: its LazyProc.Call is //go:uintptrescapes, so
-	// uintptr(unsafe.Pointer(&x)) in the argument list keeps x in place for the call.
-	user32               = syscall.NewLazyDLL("user32.dll")
+	user32               = windows.NewLazyDLL("user32.dll")
 	procRegisterClassExW = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW  = user32.NewProc("CreateWindowExW")
 	procShowWindow       = user32.NewProc("ShowWindow")
@@ -52,7 +50,7 @@ var (
 	procDefWindowProcW   = user32.NewProc("DefWindowProcW")
 	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
 	procLoadCursorW      = user32.NewProc("LoadCursorW")
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
+	kernel32             = windows.NewLazyDLL("kernel32.dll")
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 )
 
