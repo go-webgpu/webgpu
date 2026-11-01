@@ -3,6 +3,8 @@ package wgpu
 import (
 	"sync"
 	"testing"
+
+	"github.com/gogpu/gputypes"
 )
 
 func TestConcurrentInit(t *testing.T) {
@@ -18,8 +20,18 @@ func TestConcurrentInit(t *testing.T) {
 	wg.Wait()
 }
 
+// TestConcurrentAdapterRequests requests adapters from several goroutines at once.
+//
+// It uses the primary backends, not all of them. wgpu-native v29's GL backend (wgpu-hal
+// gles/egl.rs) aborts with EGL BadAccess, or crashes, when RequestAdapter runs on one
+// thread while an adapter is dropped on another: Instance::enumerate_adapters makes the
+// shared EGL context current under its lock, while AdapterContext's Drop makes it
+// current without that lock. On Linux with Mesa it failed in every run (10 of 10,
+// lavapipe, 2026-11-01), and only with GL enabled. This is upstream, gfx-rs/wgpu#7973
+// (closed unfixed); the workaround for applications is InstanceDescriptor.Backends =
+// gputypes.BackendsPrimary.
 func TestConcurrentAdapterRequests(t *testing.T) {
-	inst, err := CreateInstance(nil)
+	inst, err := CreateInstance(&InstanceDescriptor{Backends: gputypes.BackendsPrimary})
 	if err != nil {
 		t.Fatal(err)
 	}
