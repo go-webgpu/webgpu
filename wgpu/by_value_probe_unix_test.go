@@ -4,6 +4,7 @@ package wgpu
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +17,9 @@ import (
 )
 
 // byValueProbeC mirrors the by-value shapes of webgpu.h: a callback info (40 bytes,
-// MEMORY class on SysV amd64) and a StringView (16 bytes, two registers on SysV and
-// AArch64). Each function returns what the callee received.
+// MEMORY class on SysV amd64), a StringView (16 bytes, two registers on SysV and
+// AArch64), AdapterInfo (96 bytes) and SetViewport's six floats (FP registers). Each
+// function returns what the callee received.
 const byValueProbeC = `#include <stdint.h>
 #include <stddef.h>
 typedef struct { void *nextInChain; uint32_t mode; void *callback; void *userdata1; void *userdata2; } CallbackInfo;
@@ -36,6 +38,10 @@ typedef struct {
 } AdapterInfo;
 uint64_t probe_adapter_info(AdapterInfo info) {
 	return (uint64_t)info.vendorID + info.description.length * 0x100000000ull + info.subgroupMaxSize * 0x1000000000000ull;
+}
+uint64_t probe_viewport(void *pass, float x, float y, float width, float height, float minDepth, float maxDepth) {
+	(void)pass;
+	return x == 1.5f && y == 2.0f && width == 640.0f && height == 480.0f && minDepth == 0.25f && maxDepth == 0.75f;
 }
 `
 
@@ -112,6 +118,22 @@ func TestABIByValueStructProbe(t *testing.T) {
 	}
 	if want := uintptr(0x10de) + 5<<32 + 64<<48; got != want {
 		t.Errorf("AdapterInfo by value: callee read %#x, want %#x", got, want)
+	}
+
+	// Six floats, declared and passed exactly as RenderPassEncoder.SetViewport does.
+	vp := lib.NewProc("probe_viewport")
+	for _, d := range byValueDecls() {
+		if d.name == "wgpuRenderPassEncoderSetViewport" {
+			vp.(byValueProc).setByValue(d.args)
+		}
+	}
+	f := func(v float32) uintptr { return uintptr(math.Float32bits(v)) }
+	got, _, err = vp.Call(0x1000, f(1.5), f(2), f(640), f(480), f(0.25), f(0.75))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 1 {
+		t.Errorf("float args: callee did not read (1.5, 2, 640, 480, 0.25, 0.75)")
 	}
 }
 

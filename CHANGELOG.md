@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
-Bugs at the boundary with wgpu-native v29: some crash the process, one renders wrong, and Go
+Bugs at the boundary with wgpu-native v29: some crash the process, some render wrong, and Go
 memory handed to wgpu-native could move or be freed during the call. All are fixed, and each one
 now has a test that fails on v0.5.5.
 
@@ -36,7 +36,17 @@ now has a test that fails on v0.5.5.
   `Adapter.Info`, `Adapter.Features`, `Device.Features`, adapter and device limits,
   `Surface.GetCapabilities`. Descriptors could be read from freed memory. Every address passed to
   wgpu-native is now pinned with `runtime.Pinner` for the duration of the call.
-
+- **`RenderPassEncoder.SetViewport` set a wrong viewport on Linux, macOS and Windows arm64**
+  (every release so far). Its six `float` parameters were passed in integer registers, while
+  System V and AArch64 read floats from the FP registers. Windows amd64 worked only because the Go
+  runtime copies the first four arguments into XMM0-3 too. The floats are now declared to goffi,
+  and Windows arm64 calls `SetViewport` through goffi. Verified on Linux amd64 with lavapipe: with
+  v0.5.5's loader the viewport readback test fails, with the fixed one it passes.
+- **`Adapter.Info` strings and callback error messages could hold freed memory** (every release so
+  far). They aliased bytes owned by wgpu-native: `Adapter.Info` frees its strings before returning,
+  and the messages of `RequestAdapter`, `RequestDevice`, `MapAsync`/`Map` and `PopErrorScope` live
+  only for the callback. On Linux the adapter name came back with its first bytes overwritten. The
+  strings are now copied into Go memory.
 - **Render pipelines with a vertex buffer aborted the process.** wgpu-native panicked with "invalid
   vertex format for vertex attribute". The vertex attribute struct sent to wgpu-native lacked the
   `nextInChain` field that v29 added, so every attribute was read shifted (since v0.5.0).
@@ -75,13 +85,15 @@ now has a test that fails on v0.5.5.
   - every out-param API with a stand-in native call that grows the stack before writing;
   - a type-checked guard that no `unsafe.Pointer` is converted to `uintptr` outside the pinning
     helper;
-  - every by-value struct parameter and return of the functions the binding calls, derived from
-    `webgpu.h` and checked against the loader's declarations;
-  - a C probe library, built at test time, called through the unix loader with those structs
-    (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`).
-- Local-only GPU readback tests (`TestPrimitiveStateReadback`, `TestWireLayoutReadback`,
-  `TestBufferMapStateReadback`) for culling, front face, strip topology, vertex attributes, depth
-  testing, explicit bind group layouts with compute, and buffer map state.
+  - every by-value struct and float parameter, and every struct return, of the functions the
+    binding calls, derived from `webgpu.h` and checked against the loader's declarations;
+  - a C probe library, built at test time, called through the unix loader with those structs and
+    floats (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`);
+  - strings read from wgpu-native memory are copies.
+- Local-only GPU tests (`TestPrimitiveStateReadback`, `TestViewportReadback`,
+  `TestWireLayoutReadback`, `TestBufferMapStateReadback`, `TestAdapterInfoAndFeatures`) for
+  culling, front face, strip topology, viewport, vertex attributes, depth testing, explicit bind
+  group layouts with compute, buffer map state, and adapter info.
 
 ## v0.5.5 (2026-08-02)
 

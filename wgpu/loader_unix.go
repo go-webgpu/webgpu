@@ -89,14 +89,7 @@ func (u *unixProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 	// Lazy CIF preparation on first call
 	u.cifMu.Lock()
 	if !u.prepared {
-		argCount := len(args)
-		argTypes := make([]*types.TypeDescriptor, argCount)
-		for i := 0; i < argCount; i++ {
-			argTypes[i] = types.PointerTypeDescriptor // Conservative: treat all args as uintptr
-			if t, ok := u.byValue[i]; ok {
-				argTypes[i] = t // goffi classifies it for the platform ABI
-			}
-		}
+		argTypes := ffiArgTypes(u.byValue, len(args))
 
 		// Use platform-specific calling convention
 		// Linux/macOS use System V AMD64 ABI (UnixCallingConvention)
@@ -114,20 +107,9 @@ func (u *unixProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 	}
 	u.cifMu.Unlock()
 
-	// Prepare argument pointers
-	argPtrs := make([]unsafe.Pointer, len(args))
-	for i := range args {
-		argPtrs[i] = unsafe.Pointer(&args[i])
-		if _, ok := u.byValue[i]; ok {
-			// A by-value struct: goffi reads the struct itself, and args[i] is its
-			// (pinned) address.
-			argPtrs[i] = ptrFromUintptr(args[i])
-		}
-	}
-
 	// Call the function
 	var result uintptr
-	_, err := ffi.CallFunction(&u.cif, u.fnPtr, unsafe.Pointer(&result), argPtrs)
+	_, err := ffi.CallFunction(&u.cif, u.fnPtr, unsafe.Pointer(&result), ffiArgValues(u.byValue, args))
 	if err != nil {
 		return 0, 0, fmt.Errorf("wgpu: call to %s failed: %w", u.name, err)
 	}

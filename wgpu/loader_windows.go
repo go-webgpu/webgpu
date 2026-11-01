@@ -3,9 +3,12 @@
 package wgpu
 
 import (
+	"fmt"
 	"runtime"
 	"syscall"
+	"unsafe"
 
+	"github.com/go-webgpu/goffi/ffi"
 	"github.com/go-webgpu/goffi/types"
 )
 
@@ -45,9 +48,32 @@ func (w *windowsLibrary) NewProc(name string) Proc {
 // This directly delegates to syscall.LazyProc.Call().
 func (w *windowsProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 	if w.byValue != nil {
+		if winNeedsFFI(runtime.GOARCH, w.byValue) {
+			return w.callFFI(args)
+		}
 		args = winByValueArgs(runtime.GOARCH, w.byValue, args)
 	}
 	return w.proc.Call(args...)
+}
+
+// callFFI calls through goffi, which puts float arguments in the FP registers the
+// Windows arm64 convention reads them from.
+func (w *windowsProc) callFFI(args []uintptr) (uintptr, uintptr, error) {
+	if err := w.proc.Find(); err != nil {
+		return 0, 0, err
+	}
+	var cif types.CallInterface
+	err := ffi.PrepareCallInterface(&cif, types.WindowsCallingConvention, types.PointerTypeDescriptor,
+		ffiArgTypes(w.byValue, len(args)))
+	if err != nil {
+		return 0, 0, fmt.Errorf("wgpu: failed to prepare CIF for %s: %w", w.proc.Name, err)
+	}
+	var result uintptr
+	_, err = ffi.CallFunction(&cif, ptrFromUintptr(w.proc.Addr()), unsafe.Pointer(&result), ffiArgValues(w.byValue, args))
+	if err != nil {
+		return 0, 0, fmt.Errorf("wgpu: call to %s failed: %w", w.proc.Name, err)
+	}
+	return result, 0, nil
 }
 
 // CallFloat32 invokes a float32-returning procedure through goffi so the
