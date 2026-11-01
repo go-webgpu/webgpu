@@ -56,6 +56,24 @@ func TestAdapterInfoAndFeatures(t *testing.T) {
 	_ = adapter.Features() // must not crash; an adapter may report none
 }
 
+// TestABIStringViewToStringCopies guards Adapter.Info and the callback messages: the
+// native bytes are freed (wgpuAdapterInfoFreeMembers) or reused (after the callback)
+// while the Go string lives on, so the string must not alias them.
+func TestABIStringViewToStringCopies(t *testing.T) {
+	native := []byte("llvmpipe (LLVM 17.0.6, 256 bits)")
+	var pins ffiPins
+	defer pins.unpin()
+	sv := StringView{Data: pinSlice(&pins, native), Length: uintptr(len(native))}
+
+	got := stringViewToString(sv)
+	for i := range native {
+		native[i] = 0xAA // what a freed and reused allocation may hold
+	}
+	if want := "llvmpipe (LLVM 17.0.6, 256 bits)"; got != want {
+		t.Errorf("string changed when the native bytes did: got %q, want %q", got, want)
+	}
+}
+
 func TestRequestAdapterWithOptions(t *testing.T) {
 	inst, err := CreateInstance(nil)
 	if err != nil {

@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -526,8 +527,10 @@ func (a *Adapter) Info() (*AdapterInfoGo, error) {
 	return info, nil
 }
 
-// stringViewToString converts a StringView to a Go string.
-// This copies the data from C memory to Go memory.
+// stringViewToString copies a StringView owned by wgpu-native into a Go string.
+// The copy is required: callers keep the result after the native memory is gone
+// (Info frees it with wgpuAdapterInfoFreeMembers, callback messages live only for
+// the callback), and unsafe.String alone would alias the freed bytes.
 func stringViewToString(sv StringView) string {
 	if sv.Data == 0 || sv.Length == 0 {
 		return ""
@@ -536,5 +539,5 @@ func stringViewToString(sv StringView) string {
 	if sv.Length > 1<<20 { // 1MB max
 		return ""
 	}
-	return unsafe.String((*byte)(ptrFromUintptr(sv.Data)), int(sv.Length))
+	return strings.Clone(unsafe.String((*byte)(ptrFromUintptr(sv.Data)), int(sv.Length)))
 }
