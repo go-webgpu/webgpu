@@ -37,9 +37,11 @@ type cLayouts struct {
 	alias   map[string]string    // typedef alias → target type
 	scalar  map[string]bool      // enums (32-bit)
 	pointer map[string]bool      // object handles and callback types
-	// nested lists the structs the parser does not lay out: they hold a nested union
-	// or struct (wgpu.h WGPUNativeDisplayHandle). layout fails on them, so a check
-	// that ever needs one fails instead of using a wrong layout.
+	// unions holds the members of each nested union, keyed "<struct>.<member name>".
+	unions map[string][]cMember
+	// nested lists the structs the parser does not lay out because they hold a nested
+	// struct body. layout fails on them, so a check that ever needs one fails instead
+	// of using a wrong layout.
 	nested map[string]bool
 	done   map[string]*cStruct
 }
@@ -70,6 +72,7 @@ func parseHeaderLayouts(t *testing.T) *cLayouts {
 		alias:   make(map[string]string),
 		scalar:  make(map[string]bool),
 		pointer: make(map[string]bool),
+		unions:  make(map[string][]cMember),
 		nested:  make(map[string]bool),
 		done:    make(map[string]*cStruct),
 	}
@@ -88,20 +91,57 @@ func (l *cLayouts) parseHeader(t *testing.T, path string) {
 	defer f.Close()
 	strip := regexp.MustCompile(`\b(WGPU_NULLABLE|const|struct)\b`)
 
+	parseMember := func(line, s string) cMember {
+		s = strings.Join(strings.Fields(strip.ReplaceAllString(strings.TrimSuffix(s, ";"), "")), " ")
+		m := cMemberRE.FindStringSubmatch(s)
+		if m == nil {
+			t.Fatalf("%s: cannot parse member %q", path, line)
+		}
+		mem := cMember{typ: m[1], ptr: m[2] != "", name: m[3]}
+		if m[4] != "" {
+			var n uintptr
+			for _, c := range m[4] {
+				n = n*10 + uintptr(c-'0')
+			}
+			mem.array = n
+		}
+		return mem
+	}
+
 	var current string
+	// A nested "union { ... } name;" (wgpu.h WGPUNativeDisplayHandle) becomes a member
+	// of type "<struct>.<name>", laid out from l.unions.
+	var inUnion bool
+	var unionMembers []cMember
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
 		if current != "" {
 			if m := cStructEndRE.FindStringSubmatch(line); m != nil {
+				if inUnion {
+					t.Fatalf("%s: struct %s ends inside a union", path, current)
+				}
 				current = ""
 				continue
 			}
 			s := strings.TrimSpace(line)
-			// "union" / "struct" opening a nested body; a member such as
-			// "struct WGPUChainedStruct * next;" ends with ';'.
-			if (strings.HasPrefix(s, "union") || strings.HasPrefix(s, "struct")) && !strings.HasSuffix(s, ";") {
+			switch {
+			case s == "union" || s == "union {":
+				inUnion, unionMembers = true, nil
+				continue
+			case inUnion && s == "{":
+				continue
+			case inUnion && strings.HasPrefix(s, "}"):
+				name := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, "}"), ";"))
+				typ := current + "." + name
+				l.unions[typ] = unionMembers
+				l.members[current] = append(l.members[current], cMember{typ: typ, name: name})
+				inUnion = false
+				continue
+			case strings.HasPrefix(s, "struct") && !strings.HasSuffix(s, ";"):
+				// A nested struct body; a member such as "struct WGPUChainedStruct * next;"
+				// ends with ';'. None exists in the headers today.
 				l.nested[current] = true
 			}
 			if l.nested[current] {
@@ -111,20 +151,11 @@ func (l *cLayouts) parseHeader(t *testing.T, path string) {
 				strings.HasPrefix(s, "*") || strings.HasPrefix(s, "/") {
 				continue
 			}
-			s = strings.Join(strings.Fields(strip.ReplaceAllString(strings.TrimSuffix(s, ";"), "")), " ")
-			m := cMemberRE.FindStringSubmatch(s)
-			if m == nil {
-				t.Fatalf("WGPU struct %s: cannot parse member %q", current, line)
+			if inUnion {
+				unionMembers = append(unionMembers, parseMember(line, s))
+				continue
 			}
-			mem := cMember{typ: m[1], ptr: m[2] != "", name: m[3]}
-			if m[4] != "" {
-				var n uintptr
-				for _, c := range m[4] {
-					n = n*10 + uintptr(c-'0')
-				}
-				mem.array = n
-			}
-			l.members[current] = append(l.members[current], mem)
+			l.members[current] = append(l.members[current], parseMember(line, s))
 			continue
 		}
 		switch {
@@ -150,7 +181,7 @@ func (l *cLayouts) parseHeader(t *testing.T, path string) {
 var cBuiltinSizes = map[string]uintptr{
 	"char": 1, "uint8_t": 1, "int8_t": 1,
 	"uint16_t": 2, "int16_t": 2,
-	"uint32_t": 4, "int32_t": 4, "float": 4,
+	"uint32_t": 4, "int32_t": 4, "int": 4, "float": 4,
 	"uint64_t": 8, "int64_t": 8, "double": 8, "size_t": 8,
 }
 
@@ -168,6 +199,19 @@ func (l *cLayouts) sizeAlign(t *testing.T, typ string, ptr bool) (uintptr, uintp
 	}
 	if target, ok := l.alias[typ]; ok {
 		return l.sizeAlign(t, target, false)
+	}
+	if members, ok := l.unions[typ]; ok {
+		// A union is as large as its largest member, rounded up to its strictest
+		// alignment.
+		var size, align uintptr = 0, 1
+		for _, m := range members {
+			s, a := l.sizeAlign(t, m.typ, m.ptr)
+			if m.array > 0 {
+				s *= m.array
+			}
+			size, align = max(size, s), max(align, a)
+		}
+		return alignUp(size, align), align
 	}
 	if _, ok := l.members[typ]; ok {
 		s := l.layout(t, typ)
@@ -300,6 +344,29 @@ func headerLayoutCases() []headerLayoutCase {
 		// wgpu-native extensions (wgpu.h), chained by users through NextInChain.
 		{header: "WGPUNativeLimits", goType: NativeLimits{}},
 		{header: "WGPUPipelineLayoutExtras", goType: PipelineLayoutExtras{}},
+		// wgpu-native extensions the binding chains itself.
+		{header: "WGPUInstanceExtras", goType: instanceExtrasWire{}},
+		{header: "WGPUNativeDisplayHandle", goType: nativeDisplayHandleWire{}},
+	}
+}
+
+// TestABIHeaderUnionLayout checks the parser's union layout on the one union in the
+// headers, against sizes worked out by hand: WGPUNativeDisplayHandle is a uint32 tag
+// and a union whose largest members are {void*, int} (16 bytes, 8-aligned), so 24
+// bytes; it ends WGPUInstanceExtras at offset 88, for 112 bytes.
+func TestABIHeaderUnionLayout(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) != 8 {
+		t.Skip("C layouts are checked for 64-bit targets")
+	}
+	l := parseHeaderLayouts(t)
+	dh := l.layout(t, "WGPUNativeDisplayHandle")
+	if dh.size != 24 || dh.align != 8 || len(dh.fields) != 2 || dh.fields[1].offset != 8 || dh.fields[1].size != 16 {
+		t.Errorf("WGPUNativeDisplayHandle: %+v, want 24 bytes with the 16-byte union at 8", dh)
+	}
+	ex := l.layout(t, "WGPUInstanceExtras")
+	last := ex.fields[len(ex.fields)-1]
+	if ex.size != 112 || last.name != "displayHandle" || last.offset != 88 {
+		t.Errorf("WGPUInstanceExtras: size %d, last field %+v; want 112 bytes, displayHandle at 88", ex.size, last)
 	}
 }
 
