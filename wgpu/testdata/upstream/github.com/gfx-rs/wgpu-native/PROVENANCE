@@ -1,17 +1,21 @@
 Upstream:  https://github.com/gfx-rs/wgpu-native
 Tag:       v29.0.0.0 (commit d2e3330ade4ae1bb238d76b485926f067e7ee64c, 2026-04-10)
 Why this:  the wgpu-native release this module targets (see UPSTREAM.md).
-Copied:    2026-10-30
+Copied:    src/unimplemented.rs 2026-10-30, ffi/wgpu.h 2026-11-01
 Files:     src/unimplemented.rs  (unmodified: git show v29.0.0.0:src/unimplemented.rs)
+           ffi/wgpu.h            (unmodified: git show v29.0.0.0:ffi/wgpu.h)
            LICENSE.MIT, LICENSE.APACHE  (wgpu-native is dual-licensed MIT OR Apache-2.0)
 Produced:  git show from a clone of the upstream repository at the tag above.
 
 Used by:   wgpu/unimplemented_guard_test.go — lists the C entry points v29 exports as
            unimplemented!() stubs (calling one aborts the process) and fails if the
            binding calls any of them.
+           wgpu/abi_header_layout_test.go, wgpu/by_value_abi_test.go — ffi/wgpu.h declares
+           the wgpu-native extensions (functions the binding calls, chained structs it
+           passes); they are checked like the webgpu.h ones.
 
 Refresh (when wgpu-native is bumped):
-  1. git -C <wgpu-native clone> show <new tag>:src/unimplemented.rs > src/unimplemented.rs
-     (and the two LICENSE files from the same tag).
+  1. git -C <wgpu-native clone> show <new tag>:src/unimplemented.rs > src/unimplemented.rs,
+     the same for ffi/wgpu.h, and the two LICENSE files from the same tag.
   2. Update Tag, its commit and date, and Copied above.
-  3. Run: go test ./wgpu -run TestABIUnimplementedEntryPoints
+  3. Run: go test ./wgpu -run 'TestABIUnimplementedEntryPoints|TestABIHeader'
