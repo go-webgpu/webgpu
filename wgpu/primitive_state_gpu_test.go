@@ -8,7 +8,7 @@ package wgpu
 // LOCAL-ONLY: needs a real adapter and the wgpu-native library, which CI runners do
 // not have; CI's -run filter does not select it. Run it before every release:
 //
-//	go test ./wgpu -run 'TestPrimitiveStateReadback|TestWireLayoutReadback' -count=1
+//	go test ./wgpu -run 'TestPrimitiveStateReadback|TestViewportReadback|TestWireLayoutReadback' -count=1
 
 import (
 	"testing"
@@ -112,25 +112,55 @@ func TestPrimitiveStateReadback(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pixels := renderPrimitiveState(t, device, shader, tt.entry, tt.vertices, tt.primitive)
-			for _, p := range tt.probes {
-				r, g, b := pixelAt(pixels, p.x, p.y)
-				filled := r > 200 && g < 50 && b < 50
-				black := r < 50 && g < 50 && b < 50
-				switch {
-				case p.filled && !filled:
-					t.Errorf("%s at (%d,%d): rgb(%d,%d,%d), want red (drawn)", p.name, p.x, p.y, r, g, b)
-				case !p.filled && !black:
-					t.Errorf("%s at (%d,%d): rgb(%d,%d,%d), want black (not drawn)", p.name, p.x, p.y, r, g, b)
-				}
-			}
+			pixels := renderPrimitiveState(t, device, shader, tt.entry, tt.vertices, tt.primitive, nil)
+			checkProbes(t, pixels, tt.probes)
 		})
 	}
 }
 
+// TestViewportReadback draws the full-target quad into a viewport covering the
+// upper-right quadrant. SetViewport takes six floats, which SysV and AArch64 pass in
+// FP registers; passed as integers, wgpu-native reads garbage (it was never declared
+// before v0.5.6).
+func TestViewportReadback(t *testing.T) {
+	device := newGPUTestDevice(t)
+	shader, err := device.CreateShaderModuleWGSL(primitiveStateShader)
+	if err != nil {
+		t.Fatalf("CreateShaderModuleWGSL failed: %v", err)
+	}
+	defer shader.Release()
+
+	strip := PrimitiveState{Topology: gputypes.PrimitiveTopologyTriangleStrip, FrontFace: gputypes.FrontFaceCCW, CullMode: gputypes.CullModeNone}
+	pixels := renderPrimitiveState(t, device, shader, "vs_strip", 4, strip, func(pass *RenderPassEncoder) {
+		pass.SetViewport(32, 0, 32, 32, 0, 1)
+	})
+	checkProbes(t, pixels, []pixelProbe{
+		{"inside the viewport (upper-right)", 48, 16, true},
+		{"upper-left", 16, 16, false},
+		{"lower-left", 16, 48, false},
+		{"lower-right", 48, 48, false},
+	})
+}
+
+func checkProbes(t *testing.T, pixels []byte, probes []pixelProbe) {
+	t.Helper()
+	for _, p := range probes {
+		r, g, b := pixelAt(pixels, p.x, p.y)
+		filled := r > 200 && g < 50 && b < 50
+		black := r < 50 && g < 50 && b < 50
+		switch {
+		case p.filled && !filled:
+			t.Errorf("%s at (%d,%d): rgb(%d,%d,%d), want red (drawn)", p.name, p.x, p.y, r, g, b)
+		case !p.filled && !black:
+			t.Errorf("%s at (%d,%d): rgb(%d,%d,%d), want black (not drawn)", p.name, p.x, p.y, r, g, b)
+		}
+	}
+}
+
 // renderPrimitiveState draws vertices with the given primitive state into a cleared
-// 64x64 RGBA8 target and returns its pixels.
-func renderPrimitiveState(t *testing.T, device *Device, shader *ShaderModule, entry string, vertices uint32, primitive PrimitiveState) []byte {
+// 64x64 RGBA8 target and returns its pixels. setup, if not nil, runs on the pass
+// before the draw.
+func renderPrimitiveState(t *testing.T, device *Device, shader *ShaderModule, entry string, vertices uint32, primitive PrimitiveState, setup func(*RenderPassEncoder)) []byte {
 	t.Helper()
 	pipeline, err := device.CreateRenderPipeline(&RenderPipelineDescriptor{
 		Vertex:      VertexState{Module: shader, EntryPoint: entry},
@@ -156,6 +186,9 @@ func renderPrimitiveState(t *testing.T, device *Device, shader *ShaderModule, en
 
 	pass := clearPass(t, encoder, view, nil)
 	pass.SetPipeline(pipeline)
+	if setup != nil {
+		setup(pass)
+	}
 	pass.Draw(vertices, 1, 0, 0)
 	pass.End()
 	pass.Release()

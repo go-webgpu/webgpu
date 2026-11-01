@@ -25,11 +25,15 @@ type Proc interface {
 	Call(args ...uintptr) (uintptr, uintptr, error)
 }
 
-// byValueProc is implemented by platform loaders. webgpu.h passes a few structs by
-// value (callback infos, StringView labels); call sites always pass a pointer to the
-// struct (pinned), and the loader passes it the way the platform ABI wants a struct
-// argument of that type. Win64 passes structs over 8 bytes as a pointer to a copy, so
-// a pointer happens to be right there; SysV and AArch64 do not (card 0073).
+// byValueProc is implemented by platform loaders. It declares the parameters that are
+// not pointer-sized integers:
+//   - structs passed by value (callback infos, StringView labels). Call sites always
+//     pass a pointer to the struct (pinned), and the loader passes it the way the
+//     platform ABI wants a struct argument of that type. Win64 passes structs over 8
+//     bytes as a pointer to a copy, so a pointer happens to be right there; SysV and
+//     AArch64 do not (card 0073).
+//   - float parameters (SetViewport). Call sites pass math.Float32bits in the slot;
+//     SysV and AArch64 take floats in XMM / V registers, not in integer ones.
 type byValueProc interface {
 	setByValue(args map[int]*types.TypeDescriptor)
 }
@@ -60,19 +64,21 @@ var (
 		types.PointerTypeDescriptor, types.UInt64TypeDescriptor, types.PointerTypeDescriptor)
 )
 
-// byValueDecl names the by-value struct parameters of one webgpu.h function.
+// byValueDecl names the by-value struct and float parameters of one webgpu.h function.
 type byValueDecl struct {
 	name string // webgpu.h function name
 	proc *Proc
-	args map[int]*types.TypeDescriptor // parameter index → struct type
+	args map[int]*types.TypeDescriptor // parameter index → struct or float type
 }
 
-// byValueDecls lists every function this package calls that takes a struct by value.
-// TestABIHeaderByValueStructs derives the same list from the vendored webgpu.h and
-// fails when they differ.
+// byValueDecls lists every function this package calls that takes a struct by value
+// or a float. TestABIHeaderByValueStructs derives the same list from the vendored
+// webgpu.h and fails when they differ.
 func byValueDecls() []byValueDecl {
 	type args = map[int]*types.TypeDescriptor
+	f32 := types.FloatTypeDescriptor
 	return []byValueDecl{
+		{"wgpuRenderPassEncoderSetViewport", &procRenderPassEncoderSetViewport, args{1: f32, 2: f32, 3: f32, 4: f32, 5: f32, 6: f32}},
 		{"wgpuInstanceRequestAdapter", &procInstanceRequestAdapter, args{2: callbackInfoArgType}},
 		{"wgpuAdapterRequestDevice", &procAdapterRequestDevice, args{2: callbackInfoArgType}},
 		{"wgpuBufferMapAsync", &procBufferMapAsync, args{4: callbackInfoArgType}},
@@ -94,12 +100,17 @@ func byValueDecls() []byValueDecl {
 //   - arm64: a struct of up to 16 bytes travels as its bytes in one or two slots; a
 //     larger one as a pointer to a caller-owned copy. (HFAs use FP registers instead;
 //     every declared struct is all-integer.)
+//
+// Float arguments keep their bits in the slot. That is right on amd64 only: the Go
+// runtime's stdcall copies the first four slots into XMM0-3 as well, and Win64 puts
+// the 5th and later floats in stack slots. On arm64 floats go in V registers, which
+// syscall cannot set, so those procs go through goffi instead (winNeedsFFI).
 func winByValueArgs(goarch string, byValue map[int]*types.TypeDescriptor, args []uintptr) []uintptr {
 	out := make([]uintptr, 0, len(args)+len(byValue))
 	for i, a := range args {
 		t, ok := byValue[i]
 		switch {
-		case !ok || a == 0:
+		case !ok || a == 0 || t.Kind != types.StructType:
 			out = append(out, a)
 		case goarch == "amd64" && (t.Size == 1 || t.Size == 2 || t.Size == 4 || t.Size == 8):
 			out = append(out, readStructBytes(a, 0, t.Size))
@@ -129,7 +140,51 @@ func readStructBytes(base, off, n uintptr) uintptr {
 	}
 }
 
-// declareByValue tells each loaded proc which of its arguments are by-value structs.
+// winNeedsFFI reports whether a Windows proc with these declarations must be called
+// through goffi: syscall passes integer registers only, and outside amd64 nothing
+// copies them into the FP registers a float parameter is read from.
+func winNeedsFFI(goarch string, byValue map[int]*types.TypeDescriptor) bool {
+	if goarch == "amd64" {
+		return false
+	}
+	for _, t := range byValue {
+		if t.Kind == types.FloatType || t.Kind == types.DoubleType {
+			return true
+		}
+	}
+	return false
+}
+
+// ffiArgTypes returns the goffi argument types for n arguments: pointer-sized
+// integers, except the declared struct and float parameters.
+func ffiArgTypes(byValue map[int]*types.TypeDescriptor, n int) []*types.TypeDescriptor {
+	argTypes := make([]*types.TypeDescriptor, n)
+	for i := range argTypes {
+		argTypes[i] = types.PointerTypeDescriptor
+		if t, ok := byValue[i]; ok {
+			argTypes[i] = t // goffi classifies it for the platform ABI
+		}
+	}
+	return argTypes
+}
+
+// ffiArgValues returns goffi's argument value pointers. For a by-value struct goffi
+// reads the struct itself, and args[i] is its (pinned) address. Every other value is
+// read from its slot; goffi reads a float as 4 bytes at the slot's address, where the
+// low half of math.Float32bits sits on little-endian targets (amd64, arm64).
+func ffiArgValues(byValue map[int]*types.TypeDescriptor, args []uintptr) []unsafe.Pointer {
+	argPtrs := make([]unsafe.Pointer, len(args))
+	for i := range args {
+		argPtrs[i] = unsafe.Pointer(&args[i])
+		if t, ok := byValue[i]; ok && t.Kind == types.StructType {
+			argPtrs[i] = ptrFromUintptr(args[i])
+		}
+	}
+	return argPtrs
+}
+
+// declareByValue tells each loaded proc which of its arguments are by-value structs
+// or floats.
 func declareByValue() {
 	for _, d := range byValueDecls() {
 		if p, ok := (*d.proc).(byValueProc); ok {

@@ -8,6 +8,7 @@ package wgpu
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -131,6 +132,13 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 			}
 		}
 		for i, param := range p.params {
+			if fk, isFloat := map[string]types.TypeKind{"float": types.FloatType, "double": types.DoubleType}[param.typ]; isFloat && !param.ptr {
+				// Floats travel in FP registers on SysV and AArch64 (card 0073 follow-up).
+				if got, ok := decls[symbol].args[i]; !ok || got.Kind != fk {
+					t.Errorf("%s takes a %s as parameter %d, but byValueDecls does not declare it as one", symbol, param.typ, i)
+				}
+				continue
+			}
 			name, ok := l.isStruct(param.typ)
 			if !ok || param.ptr {
 				continue
@@ -159,9 +167,15 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 		if !called[name] {
 			t.Errorf("byValueDecls lists %s, which the package does not call", name)
 		}
-		for i := range d.args {
+		for i, got := range d.args {
 			if _, ok := protos[name]; !ok || i >= len(protos[name].params) {
 				t.Errorf("byValueDecls: %s has no parameter %d", name, i)
+				continue
+			}
+			param := protos[name].params[i]
+			wantFloat := map[types.TypeKind]string{types.FloatType: "float", types.DoubleType: "double"}[got.Kind]
+			if wantFloat != "" && (param.typ != wantFloat || param.ptr) {
+				t.Errorf("byValueDecls: %s parameter %d declared %s, webgpu.h has %+v", name, i, wantFloat, param)
 			}
 		}
 	}
@@ -203,5 +217,31 @@ func TestABIWinByValueArgs(t *testing.T) {
 	}
 	if got := winByValueArgs("amd64", byValue, []uintptr{0x1000, 0}); got[1] != 0 {
 		t.Errorf("a null struct pointer must pass through, got %#x", got[1])
+	}
+
+	// A float is its bits in the slot, never an address to read a struct from.
+	floats := map[int]*types.TypeDescriptor{1: types.FloatTypeDescriptor}
+	bits := uintptr(math.Float32bits(640))
+	if got := winByValueArgs("amd64", floats, []uintptr{0x1000, bits}); len(got) != 2 || got[1] != bits {
+		t.Errorf("amd64 float arg: got %#x, want [0x1000 %#x]", got, bits)
+	}
+}
+
+func TestABIWinNeedsFFI(t *testing.T) {
+	viewport := map[int]*types.TypeDescriptor{1: types.FloatTypeDescriptor}
+	structs := map[int]*types.TypeDescriptor{1: stringViewArgType}
+	for _, tt := range []struct {
+		goarch  string
+		byValue map[int]*types.TypeDescriptor
+		want    bool
+	}{
+		{"amd64", viewport, false}, // stdcall mirrors the slots into XMM0-3
+		{"arm64", viewport, true},  // V registers: syscall cannot set them
+		{"arm64", structs, false},  // winByValueArgs handles all-integer structs
+		{"amd64", nil, false},
+	} {
+		if got := winNeedsFFI(tt.goarch, tt.byValue); got != tt.want {
+			t.Errorf("winNeedsFFI(%s, %v) = %v, want %v", tt.goarch, tt.byValue, got, tt.want)
+		}
 	}
 }
