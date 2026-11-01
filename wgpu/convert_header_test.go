@@ -27,6 +27,12 @@ const upstreamTestdata = "testdata/upstream"
 
 var webgpuHeaderPath = filepath.Join(upstreamTestdata, "github.com", "webgpu-native", "webgpu-headers", "webgpu.h")
 
+// wgpuNativeHeaderPath is wgpu-native's extension header; it includes webgpu.h.
+var wgpuNativeHeaderPath = filepath.Join(upstreamTestdata, "github.com", "gfx-rs", "wgpu-native", "ffi", "wgpu.h")
+
+// abiHeaderPaths are the C headers the binding's ABI is checked against, in include order.
+var abiHeaderPaths = []string{webgpuHeaderPath, wgpuNativeHeaderPath}
+
 // headerMemberRE matches both enum members ("    WGPUCullMode_Back = 0x00000003,") and
 // bitflag constants ("static const WGPUBufferUsage WGPUBufferUsage_MapRead = 0x...;").
 // Enum type names contain no underscore, so the first one splits type from member.

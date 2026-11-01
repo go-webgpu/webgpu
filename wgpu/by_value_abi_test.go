@@ -19,8 +19,11 @@ import (
 )
 
 var (
-	cPrototypeRE = regexp.MustCompile(`^WGPU_EXPORT (.+?)\s*\b(wgpu\w+)\((.*)\) WGPU_FUNCTION_ATTRIBUTE;`)
-	cParamRE     = regexp.MustCompile(`^(\w+)\s*(\*?)\s*\w*$`)
+	// webgpu.h: "WGPU_EXPORT <ret> wgpuX(<params>) WGPU_FUNCTION_ATTRIBUTE;".
+	// wgpu.h: "    <ret> wgpuX(<params>);" inside its extern "C" block.
+	cPrototypeRE       = regexp.MustCompile(`^WGPU_EXPORT (.+?)\s*\b(wgpu\w+)\((.*)\) WGPU_FUNCTION_ATTRIBUTE;`)
+	cNativePrototypeRE = regexp.MustCompile(`^    (\w[\w *]*?)\s*\b(wgpu\w+)\((.*)\);$`)
+	cParamRE           = regexp.MustCompile(`^(\w+)\s*(\*?)\s*\w*$`)
 )
 
 type cPrototype struct {
@@ -28,10 +31,25 @@ type cPrototype struct {
 	params []cMember
 }
 
-// parsePrototypes returns the webgpu.h function prototypes by name.
+// parsePrototypes returns the function prototypes of webgpu.h and wgpu.h by name.
 func parsePrototypes(t *testing.T) map[string]cPrototype {
 	t.Helper()
-	f, err := os.Open(webgpuHeaderPath)
+	out := make(map[string]cPrototype)
+	parseProtoFile(t, webgpuHeaderPath, cPrototypeRE, out)
+	n := len(out)
+	if n < 100 {
+		t.Fatalf("parsed only %d prototypes from %s", n, webgpuHeaderPath)
+	}
+	parseProtoFile(t, wgpuNativeHeaderPath, cNativePrototypeRE, out)
+	if len(out)-n < 20 {
+		t.Fatalf("parsed only %d prototypes from %s", len(out)-n, wgpuNativeHeaderPath)
+	}
+	return out
+}
+
+func parseProtoFile(t *testing.T, path string, re *regexp.Regexp, out map[string]cPrototype) {
+	t.Helper()
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("open vendored header: %v", err)
 	}
@@ -52,13 +70,15 @@ func parsePrototypes(t *testing.T) map[string]cPrototype {
 		return cMember{typ: m[1], ptr: m[2] != ""}
 	}
 
-	out := make(map[string]cPrototype)
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
-		m := cPrototypeRE.FindStringSubmatch(sc.Text())
+		m := re.FindStringSubmatch(sc.Text())
 		if m == nil {
 			continue
+		}
+		if _, dup := out[m[2]]; dup {
+			t.Fatalf("%s: %s is declared again", path, m[2])
 		}
 		p := cPrototype{ret: parse(m[1])}
 		if params := strings.TrimSpace(m[3]); params != "void" && params != "" {
@@ -71,10 +91,6 @@ func parsePrototypes(t *testing.T) map[string]cPrototype {
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(out) < 100 {
-		t.Fatalf("parsed only %d prototypes from %s", len(out), webgpuHeaderPath)
-	}
-	return out
 }
 
 // isStruct reports whether typ (after typedef aliases) is a struct passed by value.
@@ -86,6 +102,31 @@ func (l *cLayouts) isStruct(typ string) (string, bool) {
 		target, ok := l.alias[typ]
 		if !ok {
 			return "", false
+		}
+		typ = target
+	}
+}
+
+// classify says how a C type of webgpu.h / wgpu.h travels by value: "int" (integers,
+// enums, flags, handles, callbacks), "float", "double", "struct", or "" when the
+// headers do not define it.
+func (l *cLayouts) classify(typ string) string {
+	for {
+		switch {
+		case typ == "float" || typ == "double":
+			return typ
+		case l.pointer[typ] || l.scalar[typ]:
+			return "int"
+		}
+		if _, ok := cBuiltinSizes[typ]; ok {
+			return "int"
+		}
+		if _, ok := l.members[typ]; ok {
+			return "struct"
+		}
+		target, ok := l.alias[typ]
+		if !ok {
+			return ""
 		}
 		typ = target
 	}
@@ -106,7 +147,21 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 	}
 	l := parseHeaderLayouts(t)
 	protos := parsePrototypes(t)
-	called := readBindingSources(t).calledSymbols()
+	src := readBindingSources(t)
+	called := src.calledSymbols()
+
+	// Symbols the binding calls through float32Proc (float return).
+	callsFloat32 := make(map[string]bool)
+	for _, body := range src.files {
+		for _, m := range regexp.MustCompile(`\b(proc\w+)\.\(float32Proc\)`).FindAllStringSubmatch(body, -1) {
+			callsFloat32[src.procs[m[1]]] = true
+		}
+	}
+	for symbol := range callsFloat32 {
+		if p := protos[symbol]; p.ret.ptr || l.classify(p.ret.typ) != "float" {
+			t.Errorf("%s is called through float32Proc but returns %+v", symbol, p.ret)
+		}
+	}
 
 	// Parser self-check: MapAsync returns WGPUFuture (an 8-byte struct) and takes its
 	// callback info by value as parameter 4.
@@ -122,27 +177,49 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 	for symbol := range called {
 		p, ok := protos[symbol]
 		if !ok {
-			continue // a wgpu.h extension (not in webgpu.h)
+			t.Errorf("the binding calls %s, which neither webgpu.h nor wgpu.h declares", symbol)
+			continue
 		}
-		// A struct returned by value over 8 bytes goes through a hidden sret pointer on
-		// Win64 (over 16 on SysV), which shifts every argument; Proc.Call cannot do that.
-		if name, ok := l.isStruct(p.ret.typ); ok && !p.ret.ptr {
-			if s := l.layout(t, name); s.size > 8 {
-				t.Errorf("%s returns %s by value (%d bytes): needs sret handling in the loader", symbol, name, s.size)
+		// Returns. A struct over 8 bytes goes through a hidden sret pointer on Win64 (over
+		// 16 on SysV), which shifts every argument; Proc.Call cannot do that. A float
+		// comes back in XMM0 / V0, which only float32Proc.CallFloat32 reads.
+		if !p.ret.ptr && p.ret.typ != "void" {
+			switch l.classify(p.ret.typ) {
+			case "struct":
+				name, _ := l.isStruct(p.ret.typ)
+				if s := l.layout(t, name); s.size > 8 {
+					t.Errorf("%s returns %s by value (%d bytes): needs sret handling in the loader", symbol, name, s.size)
+				}
+			case "float":
+				if !callsFloat32[symbol] {
+					t.Errorf("%s returns a float: call it through float32Proc.CallFloat32, not Proc.Call", symbol)
+				}
+			case "double":
+				t.Errorf("%s returns a double: the loader has no double-return path", symbol)
+			case "":
+				t.Errorf("%s returns %s, a type this check cannot classify", symbol, p.ret.typ)
 			}
 		}
 		for i, param := range p.params {
-			if fk, isFloat := map[string]types.TypeKind{"float": types.FloatType, "double": types.DoubleType}[param.typ]; isFloat && !param.ptr {
+			if param.ptr {
+				continue
+			}
+			class := l.classify(param.typ)
+			if class == "" {
+				t.Errorf("%s parameter %d has type %s, which this check cannot classify", symbol, i, param.typ)
+				continue
+			}
+			if fk, isFloat := map[string]types.TypeKind{"float": types.FloatType, "double": types.DoubleType}[class]; isFloat {
 				// Floats travel in FP registers on SysV and AArch64 (card 0073 follow-up).
 				if got, ok := decls[symbol].args[i]; !ok || got.Kind != fk {
-					t.Errorf("%s takes a %s as parameter %d, but byValueDecls does not declare it as one", symbol, param.typ, i)
+					t.Errorf("%s takes a %s as parameter %d, but byValueDecls does not declare it as one", symbol, class, i)
 				}
 				continue
 			}
-			name, ok := l.isStruct(param.typ)
-			if !ok || param.ptr {
+			if class != "struct" {
 				continue
 			}
+			name, _ := l.isStruct(param.typ)
 			want := l.layout(t, name).size
 			got, ok := decls[symbol].args[i]
 			switch {
@@ -156,7 +233,6 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 		}
 	}
 
-	src := readBindingSources(t)
 	declRE := regexp.MustCompile(`\{"(wgpu\w+)", &(proc\w+), `)
 	for _, m := range declRE.FindAllStringSubmatch(src.files["loader.go"], -1) {
 		if src.procs[m[2]] != m[1] {

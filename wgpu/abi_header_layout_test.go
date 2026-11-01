@@ -37,7 +37,11 @@ type cLayouts struct {
 	alias   map[string]string    // typedef alias → target type
 	scalar  map[string]bool      // enums (32-bit)
 	pointer map[string]bool      // object handles and callback types
-	done    map[string]*cStruct
+	// nested lists the structs the parser does not lay out: they hold a nested union
+	// or struct (wgpu.h WGPUNativeDisplayHandle). layout fails on them, so a check
+	// that ever needs one fails instead of using a wrong layout.
+	nested map[string]bool
+	done   map[string]*cStruct
 }
 
 type cMember struct {
@@ -48,7 +52,9 @@ type cMember struct {
 }
 
 var (
-	cStructStartRE = regexp.MustCompile(`^typedef struct (WGPU\w+) \{`)
+	// webgpu.h opens a struct as "typedef struct WGPUX {", wgpu.h puts the brace on the
+	// next line.
+	cStructStartRE = regexp.MustCompile(`^typedef struct (WGPU\w+)(?: \{|$)`)
 	cStructEndRE   = regexp.MustCompile(`^\} (WGPU\w+)`)
 	cMemberRE      = regexp.MustCompile(`^(\w+)\s*(\*?)\s*(\w+)(?:\[(\d+)\])?$`)
 	cAliasRE       = regexp.MustCompile(`^typedef (\w+) (WGPU\w+);`)
@@ -59,19 +65,27 @@ var (
 
 func parseHeaderLayouts(t *testing.T) *cLayouts {
 	t.Helper()
-	f, err := os.Open(webgpuHeaderPath)
-	if err != nil {
-		t.Fatalf("open vendored header: %v", err)
-	}
-	defer f.Close()
-
 	l := &cLayouts{
 		members: make(map[string][]cMember),
 		alias:   make(map[string]string),
 		scalar:  make(map[string]bool),
 		pointer: make(map[string]bool),
+		nested:  make(map[string]bool),
 		done:    make(map[string]*cStruct),
 	}
+	for _, path := range abiHeaderPaths {
+		l.parseHeader(t, path)
+	}
+	return l
+}
+
+func (l *cLayouts) parseHeader(t *testing.T, path string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open vendored header: %v", err)
+	}
+	defer f.Close()
 	strip := regexp.MustCompile(`\b(WGPU_NULLABLE|const|struct)\b`)
 
 	var current string
@@ -85,6 +99,14 @@ func parseHeaderLayouts(t *testing.T) *cLayouts {
 				continue
 			}
 			s := strings.TrimSpace(line)
+			// "union" / "struct" opening a nested body; a member such as
+			// "struct WGPUChainedStruct * next;" ends with ';'.
+			if (strings.HasPrefix(s, "union") || strings.HasPrefix(s, "struct")) && !strings.HasSuffix(s, ";") {
+				l.nested[current] = true
+			}
+			if l.nested[current] {
+				continue // skip to the struct's end; its members are not laid out
+			}
 			if !strings.HasPrefix(line, "    ") || !strings.HasSuffix(s, ";") ||
 				strings.HasPrefix(s, "*") || strings.HasPrefix(s, "/") {
 				continue
@@ -121,9 +143,8 @@ func parseHeaderLayouts(t *testing.T) *cLayouts {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		t.Fatalf("read vendored header: %v", err)
+		t.Fatalf("read vendored header %s: %v", path, err)
 	}
-	return l
 }
 
 var cBuiltinSizes = map[string]uintptr{
@@ -163,9 +184,12 @@ func (l *cLayouts) layout(t *testing.T, name string) *cStruct {
 	if s, ok := l.done[name]; ok {
 		return s
 	}
+	if l.nested[name] {
+		t.Fatalf("struct %s holds a nested union or struct, which this parser does not lay out", name)
+	}
 	members, ok := l.members[name]
 	if !ok {
-		t.Fatalf("struct %s not found in %s", name, webgpuHeaderPath)
+		t.Fatalf("struct %s not found in %v", name, abiHeaderPaths)
 	}
 	s := &cStruct{align: 1}
 	var off uintptr
@@ -273,6 +297,9 @@ func headerLayoutCases() []headerLayoutCase {
 		{header: "WGPUSurfaceCapabilities", goType: surfaceCapabilitiesWire{}},
 		{header: "WGPUSurfaceTexture", goType: surfaceTexture{}},
 		{header: "WGPUSurfaceSourceAndroidNativeWindow", goType: surfaceSourceAndroidNativeWindow{}},
+		// wgpu-native extensions (wgpu.h), chained by users through NextInChain.
+		{header: "WGPUNativeLimits", goType: NativeLimits{}},
+		{header: "WGPUPipelineLayoutExtras", goType: PipelineLayoutExtras{}},
 	}
 }
 

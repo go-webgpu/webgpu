@@ -75,18 +75,20 @@ now has a test that fails on v0.5.5.
 
 - Upstream test data under `wgpu/testdata/upstream/`, each with its LICENSE and PROVENANCE:
   - `webgpu.h` from the commit wgpu-native v29.0.0.0 pins;
-  - wgpu-native v29.0.0.0 `src/unimplemented.rs`.
+  - wgpu-native v29.0.0.0 `src/unimplemented.rs` and `ffi/wgpu.h` (the native extensions).
 - No-GPU tests, run in CI:
   - every enum converter and every enum passed by direct cast, checked against `webgpu.h`;
-  - the C layout of every struct passed to wgpu-native (65 structs), computed from `webgpu.h` and
-    compared field by field (offset and size);
+  - the C layout of every struct passed to wgpu-native (67 structs, including the `wgpu.h`
+    extensions `NativeLimits` and `PipelineLayoutExtras`), computed from the headers and compared
+    field by field (offset and size);
   - a guard that the binding calls none of the `unimplemented!()` entry points of wgpu-native v29;
   - the buffer map state transitions;
   - every out-param API with a stand-in native call that grows the stack before writing;
   - a type-checked guard that no `unsafe.Pointer` is converted to `uintptr` outside the pinning
     helper;
-  - every by-value struct and float parameter, and every struct return, of the functions the
-    binding calls, derived from `webgpu.h` and checked against the loader's declarations;
+  - every parameter and return of every function the binding calls, from `webgpu.h` and
+    `wgpu.h`: by-value structs and floats must be declared to the loader, float returns must
+    use the float return path, and a function or type the headers do not declare fails the test;
   - a C probe library, built at test time, called through the unix loader with those structs and
     floats (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`);
   - strings read from wgpu-native memory are copies.

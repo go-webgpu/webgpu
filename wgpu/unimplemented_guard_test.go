@@ -95,11 +95,16 @@ func readBindingSources(t *testing.T) *bindingSources {
 }
 
 // callers returns the files that call proc.
+// callers returns the files that use proc. Any reference counts except its
+// declaration, its NewProc assignment and its entry in byValueDecls: a proc may be
+// called through an interface it implements (procX.(float32Proc) then
+// proc.CallFloat32), so matching only "procX.Call(" misses calls.
 func (b *bindingSources) callers(proc string) []string {
-	call := regexp.MustCompile(`\b` + proc + `\.Call\w*\(`)
+	use := regexp.MustCompile(`\b` + proc + `\b`)
+	notCall := regexp.MustCompile(`(?m)^\s*` + proc + `\s+Proc\b|\b` + proc + `\s*=\s*wgpuLib\.NewProc\(|&` + proc + `,`)
 	var out []string
 	for f, src := range b.files {
-		if call.MatchString(src) {
+		if len(use.FindAllStringIndex(src, -1)) > len(notCall.FindAllStringIndex(src, -1)) {
 			out = append(out, f)
 		}
 	}
