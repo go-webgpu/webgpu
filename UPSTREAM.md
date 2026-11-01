@@ -109,7 +109,8 @@ gputypes renumbering fails `go test` instead of reaching the GPU.
    binding calls an entry point the new release leaves `unimplemented!()`
 7. Run `go test ./wgpu/...` locally (with GPU) to verify, including the local-only
    `TestPrimitiveStateReadback`, `TestViewportReadback`, `TestWireLayoutReadback`,
-   `TestBufferMapStateReadback` and `TestAdapterInfoAndFeatures`. Run the same GPU tests on Linux
+   `TestBufferMapStateReadback`, `TestAdapterInfoAndFeatures` and `TestInstanceBackendSelection`.
+   Run the same GPU tests on Linux
    too (Vulkan; lavapipe works without a GPU), since by-value structs and floats differ there
 8. Update this file with new pinned version and commit
 9. Update `CHANGELOG.md`

@@ -48,6 +48,11 @@ now has a test that fails on v0.5.5.
   and the messages of `RequestAdapter`, `RequestDevice`, `MapAsync`/`Map` and `PopErrorScope` live
   only for the callback. On Linux the adapter name came back with its first bytes overwritten. The
   strings are now copied into Go memory.
+- **`InstanceDescriptor.Backends` and `Flags` were ignored** (since v0.5.0). `CreateInstance`
+  sent an empty descriptor, so every instance got all backends and the default flags; on Windows
+  a DX12 or GL selection returned the Vulkan adapter. They now travel in wgpu-native's
+  `WGPUInstanceExtras`, converted to its bit values (which differ from gputypes for Vulkan, GL and
+  every flag). Zero keeps wgpu-native's defaults, and unknown bits are an error.
 - **Render pipelines with a vertex buffer aborted the process.** wgpu-native panicked with "invalid
   vertex format for vertex attribute". The vertex attribute struct sent to wgpu-native lacked the
   `nextInChain` field that v29 added, so every attribute was read shifted (since v0.5.0).
@@ -72,6 +77,15 @@ now has a test that fails on v0.5.5.
 - `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
   bytes held whatever the struct padding held. It is now a full `uint32`.
 
+### Known issues
+
+- **Linux, GL backend: concurrent `RequestAdapter` aborts** with EGL `BadAccess` (or crashes)
+  when one thread requests an adapter while another drops one. This is in wgpu-native v29's GL
+  backend (wgpu-hal, [gfx-rs/wgpu#7973](https://github.com/gfx-rs/wgpu/issues/7973)): adapter
+  enumeration makes the shared EGL context current under a lock that dropping an adapter does
+  not take. Seen in every run on Mesa (lavapipe); Vulkan is not affected. Workaround:
+  `CreateInstance(&wgpu.InstanceDescriptor{Backends: gputypes.BackendsPrimary})`.
+
 ### Changed
 
 - **deps:** goffi v0.6.3 → v0.6.8. On System V amd64 it passes struct arguments over 72 bytes
@@ -86,9 +100,10 @@ now has a test that fails on v0.5.5.
   - wgpu-native v29.0.0.0 `src/unimplemented.rs` and `ffi/wgpu.h` (the native extensions).
 - No-GPU tests, run in CI:
   - every enum converter and every enum passed by direct cast, checked against `webgpu.h`;
-  - the C layout of every struct passed to wgpu-native (67 structs, including the `wgpu.h`
-    extensions `NativeLimits` and `PipelineLayoutExtras`), computed from the headers and compared
-    field by field (offset and size);
+  - the C layout of every struct passed to wgpu-native (69 structs, including the `wgpu.h`
+    extensions `NativeLimits`, `PipelineLayoutExtras` and `InstanceExtras` with its display-handle
+    union), computed from the headers and compared field by field (offset and size);
+  - the instance backend and flag conversions, against the `wgpu.h` constants;
   - a guard that the binding calls none of the `unimplemented!()` entry points of wgpu-native v29;
   - the buffer map state transitions;
   - every out-param API with a stand-in native call that grows the stack before writing;
@@ -102,9 +117,10 @@ now has a test that fails on v0.5.5.
     floats (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`);
   - strings read from wgpu-native memory are copies.
 - Local-only GPU tests (`TestPrimitiveStateReadback`, `TestViewportReadback`,
-  `TestWireLayoutReadback`, `TestBufferMapStateReadback`, `TestAdapterInfoAndFeatures`) for
-  culling, front face, strip topology, viewport, vertex attributes, depth testing, explicit bind
-  group layouts with compute, buffer map state, and adapter info.
+  `TestWireLayoutReadback`, `TestBufferMapStateReadback`, `TestAdapterInfoAndFeatures`,
+  `TestInstanceBackendSelection`) for culling, front face, strip topology, viewport, vertex
+  attributes, depth testing, explicit bind group layouts with compute, buffer map state, adapter
+  info, and backend selection.
 
 ## v0.5.5 (2026-08-02)
 

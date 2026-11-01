@@ -318,3 +318,69 @@ func toWGPUCullMode(m gputypes.CullMode) (uint32, bool) {
 		return 0, false
 	}
 }
+
+// =============================================================================
+// Instance backends and flags (wgpu.h WGPUInstanceExtras)
+// gputypes Backends: bit 1<<Backend (Vulkan=1<<1, Metal=1<<2, DX12=1<<3, GL=1<<4, BrowserWebGPU=1<<5)
+// wgpu.h:            Vulkan=1<<0, GL=1<<1, Metal=1<<2, DX12=1<<3, BrowserWebGPU=1<<5; 0 = All
+// gputypes InstanceFlags: Debug=1<<1, Validation=1<<2, GPUBasedValidation=1<<3, DiscardHalLabels=1<<4
+// wgpu.h:                 Debug=1<<0, Validation=1<<1, DiscardHalLabels=1<<2, GPUBasedValidation=1<<4,
+//                         Default=1<<24 (the build configuration's flags)
+//
+// Both converters report ok=false for bits outside the gputypes constants.
+// =============================================================================
+
+var instanceBackendBits = []struct {
+	gp   gputypes.Backends
+	wgpu uint64
+}{
+	{gputypes.BackendsVulkan, 1 << 0},
+	{gputypes.BackendsGL, 1 << 1},
+	{gputypes.BackendsMetal, 1 << 2},
+	{gputypes.BackendsDX12, 1 << 3},
+	{gputypes.BackendsBrowserWebGPU, 1 << 5},
+}
+
+// toWGPUInstanceBackends maps a backend set; zero selects wgpu-native's default, all
+// backends, as CreateInstance(nil) does.
+func toWGPUInstanceBackends(b gputypes.Backends) (uint64, bool) {
+	var out uint64
+	for _, bit := range instanceBackendBits {
+		if b&bit.gp != 0 {
+			out |= bit.wgpu
+			b &^= bit.gp
+		}
+	}
+	return out, b == 0
+}
+
+var instanceFlagBits = []struct {
+	gp   gputypes.InstanceFlags
+	wgpu uint64
+}{
+	{gputypes.InstanceFlagsDebug, 1 << 0},
+	{gputypes.InstanceFlagsValidation, 1 << 1},
+	{gputypes.InstanceFlagsDiscardHalLabels, 1 << 2},
+	{gputypes.InstanceFlagsGPUBasedValidation, 1 << 4},
+}
+
+// wgpuInstanceFlagDefault is WGPUInstanceFlag_Default: the flags of wgpu-native's
+// build configuration, which CreateInstance(nil) also gets.
+const wgpuInstanceFlagDefault = 1 << 24
+
+// toWGPUInstanceFlags maps instance flags. InstanceFlagsNone keeps wgpu-native's
+// default flags: once WGPUInstanceExtras is chained, wgpu-native takes its flags
+// field literally, and 0 would turn off what the build configuration enables.
+func toWGPUInstanceFlags(f gputypes.InstanceFlags) (uint64, bool) {
+	if f == gputypes.InstanceFlagsNone {
+		return wgpuInstanceFlagDefault, true
+	}
+	var out uint64
+	for _, bit := range instanceFlagBits {
+		if f&bit.gp != 0 {
+			out |= bit.wgpu
+			f &^= bit.gp
+		}
+	}
+	return out, f == 0
+}
