@@ -10,13 +10,14 @@ This document tracks upstream dependencies, pinned versions, and compatibility f
 |------------|---------|--------|------|
 | **wgpu-native** | [v29.0.0.0](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.0.0) | — | 2026-04-10 |
 | **webgpu.h** | wgpu-native bundled | [`7d3186c`](https://github.com/webgpu-native/webgpu-headers/commit/7d3186c3dd2c708703524027b46b8703534ab3cc) | stable |
-| **goffi** | [v0.6.3](https://github.com/go-webgpu/goffi/releases/tag/v0.6.3) | — | 2026-08-01 |
+| **goffi** | [v0.6.8](https://github.com/go-webgpu/goffi/releases/tag/v0.6.8) | [`d9512f4`](https://github.com/go-webgpu/goffi/commit/d9512f45847f8e5d7b502b779990eb8a87b54d55) | 2026-11-01 |
 | **gputypes** | [v0.5.1](https://github.com/gogpu/gputypes/releases/tag/v0.5.1) | [`239da90`](https://github.com/gogpu/gputypes/commit/239da90) | 2026-07-12 |
 
 ## Compatibility Matrix
 
 | go-webgpu | wgpu-native | goffi | gputypes | Go |
 |-----------|-------------|-------|----------|----|
+| v0.5.6 | v29.0.0.0 | v0.6.8 | v0.5.1 | 1.25+ |
 | v0.5.5 | v29.0.0.0 | v0.6.3 | v0.5.1 | 1.25+ |
 | v0.5.4 | v29.0.0.0 | v0.6.2 | v0.5.1 | 1.25+ |
 | v0.5.3 | v29.0.0.0 | v0.6.0 | v0.5.1 | 1.25+ |
@@ -96,22 +97,36 @@ gputypes renumbering fails `go test` instead of reaching the GPU.
 1. Download new release binaries from [wgpu-native releases](https://github.com/gfx-rs/wgpu-native/releases)
 2. Compare `ffi/webgpu.h` and `ffi/wgpu.h` with previous version for breaking changes
 3. Refresh the vendored test data in `wgpu/testdata/upstream/` to the new release (steps in each
-   `PROVENANCE`): `webgpu.h` (the new webgpu-headers pin) and wgpu-native's `src/unimplemented.rs`
+   `PROVENANCE`): `webgpu.h` (the new webgpu-headers pin), and wgpu-native's `src/unimplemented.rs`
+   and `ffi/wgpu.h`
 4. Update the wire structs until `go test ./wgpu -run TestABIHeaderStructLayouts` passes
-5. Update enum mappings in `wgpu/convert.go` until `go test ./wgpu -run TestABIHeader` passes
-6. Update function signatures in binding files if API changed. `TestABIUnimplementedEntryPoints`
-   fails if the binding calls an entry point the new release leaves `unimplemented!()`
+5. Update enum mappings in `wgpu/convert.go` until `go test ./wgpu -run TestABIHeader` passes. That
+   run also fails on a by-value struct or float parameter the loader does not declare
+   (`byValueDecls` in `wgpu/loader.go`), on a float return not called through `float32Proc`, and on
+   any called function or type the headers do not declare
+6. Update function signatures in binding files if API changed. `TestABICallArity` checks every
+   call's argument count against its prototype, and `TestABIUnimplementedEntryPoints` fails if the
+   binding calls an entry point the new release leaves `unimplemented!()`
 7. Run `go test ./wgpu/...` locally (with GPU) to verify, including the local-only
-   `TestPrimitiveStateReadback`, `TestWireLayoutReadback` and `TestBufferMapStateReadback`
+   `TestPrimitiveStateReadback`, `TestViewportReadback`, `TestWireLayoutReadback`,
+   `TestBufferMapStateReadback` and `TestAdapterInfoAndFeatures`. Run the same GPU tests on Linux
+   too (Vulkan; lavapipe works without a GPU), since by-value structs and floats differ there
 8. Update this file with new pinned version and commit
 9. Update `CHANGELOG.md`
 
 ### Updating goffi
 
-1. `go get github.com/go-webgpu/goffi@vX.Y.Z`
-2. `go mod tidy`
-3. Run tests
-4. Update this file
+1. Read goffi's CHANGELOG from the current version to the new one: call-interface checks, struct
+   classification and calling-convention changes decide what to re-test
+2. `go get github.com/go-webgpu/goffi@vX.Y.Z`
+3. `go mod tidy`
+4. Run tests with `GOWORK=off`, so that no local goffi checkout takes its place:
+   - `go test ./...` on Windows with a GPU;
+   - on Linux (WSL with gcc), `WEBGPU_REQUIRE=cc go test -race ./wgpu -run TestABI`:
+     `TestABIByValueStructProbe` calls a C library through the unix loader with every by-value
+     shape webgpu.h uses;
+   - the local-only GPU tests on Linux (lavapipe)
+5. Update this file
 
 ### Updating gputypes
 

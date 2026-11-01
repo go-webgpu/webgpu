@@ -24,8 +24,9 @@ now has a test that fails on v0.5.5.
   `wgpuSupportedFeaturesFreeMembers` (16 bytes), `wgpuAdapterInfoFreeMembers` and
   `wgpuSurfaceCapabilitiesFreeMembers`. These are now passed as the platform ABI requires: as
   struct arguments through goffi on Linux and macOS, and split into registers on Windows arm64.
-  Verified on Linux amd64 with Vulkan (lavapipe): v0.5.5's loader aborts in every GPU test, the
-  fixed one passes them.
+  The 96-byte `WGPUAdapterInfo` (freed by `Adapter.Info`) needs goffi v0.6.8, which fixed struct
+  arguments over 72 bytes on System V amd64. Verified on Linux amd64 with Vulkan (lavapipe):
+  v0.5.5's loader aborts in every GPU test, the fixed one passes them.
 - **Go memory passed to wgpu-native could move or be freed during the call** (every release so
   far). Descriptors, out-params, labels, entry arrays and user data were passed as `uintptr` through
   the `Proc` interface. Go keeps an object in place for a call only when the conversion is in the
@@ -71,6 +72,13 @@ now has a test that fails on v0.5.5.
 - `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
   bytes held whatever the struct padding held. It is now a full `uint32`.
 
+### Changed
+
+- **deps:** goffi v0.6.3 → v0.6.8. On System V amd64 it passes struct arguments over 72 bytes
+  (it panicked before) and 9–16 byte structs that no longer fit in registers, and it classifies
+  nested float members as SSE. Since v0.6.6 a call whose argument count differs from its call
+  interface is an error.
+
 ### Added
 
 - Upstream test data under `wgpu/testdata/upstream/`, each with its LICENSE and PROVENANCE:
@@ -89,6 +97,7 @@ now has a test that fails on v0.5.5.
   - every parameter and return of every function the binding calls, from `webgpu.h` and
     `wgpu.h`: by-value structs and floats must be declared to the loader, float returns must
     use the float return path, and a function or type the headers do not declare fails the test;
+  - every native call passes exactly one argument per C parameter of its prototype;
   - a C probe library, built at test time, called through the unix loader with those structs and
     floats (required in Linux and macOS CI via `WEBGPU_REQUIRE=cc`);
   - strings read from wgpu-native memory are copies.
