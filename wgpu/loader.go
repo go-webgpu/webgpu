@@ -31,7 +31,7 @@ type Proc interface {
 //     pass a pointer to the struct (pinned), and the loader passes it the way the
 //     platform ABI wants a struct argument of that type. Win64 passes structs over 8
 //     bytes as a pointer to a copy, so a pointer happens to be right there; SysV and
-//     AArch64 do not (card 0073).
+//     AArch64 do not.
 //   - float parameters (SetViewport). Call sites pass math.Float32bits in the slot;
 //     SysV and AArch64 take floats in XMM / V registers, not in integer ones.
 type byValueProc interface {

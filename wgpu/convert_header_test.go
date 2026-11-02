@@ -8,7 +8,7 @@ package wgpu
 // value of the member with the same name) or through a converter in convert.go (the
 // converter's result must equal it). A member the header has and gputypes lacks must be
 // listed in headerOnly, so a new header member or a gputypes renumbering fails here
-// instead of reaching the GPU (LEAD-014: CullModeBack was sent as WGPUCullMode_Front).
+// instead of reaching the GPU (v0.5.1-v0.5.5 sent CullModeBack as WGPUCullMode_Front).
 //
 // The test names start with TestABI so CI's no-GPU filter runs them.
 

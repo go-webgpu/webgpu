@@ -2,7 +2,7 @@ package wgpu
 
 // primitive_state_gpu_test.go renders with each cull mode, front face and strip
 // topology and reads the pixels back, so a wrong enum value at the FFI boundary
-// shows up as wrong pixels (LEAD-014: CullModeBack culled front faces, FrontFaceCW
+// shows up as wrong pixels (v0.5.1-v0.5.5: CullModeBack culled front faces, FrontFaceCW
 // was CCW and TriangleStrip drew a TriangleList).
 //
 // LOCAL-ONLY: needs a real adapter and the wgpu-native library, which CI runners do

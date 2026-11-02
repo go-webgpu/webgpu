@@ -1,7 +1,7 @@
 package wgpu
 
-// by_value_abi_test.go checks the structs webgpu.h passes or returns by value
-// (card 0073). Call sites pass a pointer to such a struct; the loader must turn it
+// by_value_abi_test.go checks the structs webgpu.h passes or returns by value.
+// Call sites pass a pointer to such a struct; the loader must turn it
 // into what the platform ABI expects (loader.go byValueDecls, winByValueArgs, and
 // goffi StructType on unix). v0.5.0-v0.5.5 passed the pointer everywhere, which only
 // Win64 (and AArch64 for structs over 16 bytes) read correctly.
@@ -210,7 +210,7 @@ func TestABIHeaderByValueStructs(t *testing.T) {
 				continue
 			}
 			if fk, isFloat := map[string]types.TypeKind{"float": types.FloatType, "double": types.DoubleType}[class]; isFloat {
-				// Floats travel in FP registers on SysV and AArch64 (card 0073 follow-up).
+				// Floats travel in FP registers on SysV and AArch64.
 				if got, ok := decls[symbol].args[i]; !ok || got.Kind != fk {
 					t.Errorf("%s takes a %s as parameter %d, but byValueDecls does not declare it as one", symbol, class, i)
 				}
