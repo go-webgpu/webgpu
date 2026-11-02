@@ -5,7 +5,7 @@ package wgpu
 // assembly (or //go:uintptrescapes) function is kept on the heap and unmoved for the
 // call (GOROOT src/unsafe/unsafe.go, rule 4). Proc.Call is an interface method with
 // Go frames between the conversion and the syscall, so a stack object passed as
-// uintptr can move before native code reads or writes it (gogpu LEAD-015).
+// uintptr can move before native code reads or writes it.
 //
 // These tests stand in for native code with a Proc that grows the stack first and
 // then writes through the pointer argument, as wgpu-native does for out-params.

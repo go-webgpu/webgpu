@@ -29,7 +29,7 @@ func TestRequestAdapter(t *testing.T) {
 
 // TestAdapterInfoAndFeatures calls the APIs that free native memory through a struct
 // passed by value (wgpuAdapterInfoFreeMembers, 96 bytes; wgpuSupportedFeaturesFreeMembers,
-// 16 bytes). On Linux amd64 with goffi v0.6.3 the 96-byte one panics in goffi (card 0073).
+// 16 bytes). On Linux amd64 with goffi v0.6.3 the 96-byte one panics in goffi.
 func TestAdapterInfoAndFeatures(t *testing.T) {
 	inst, err := CreateInstance(nil)
 	if err != nil {
