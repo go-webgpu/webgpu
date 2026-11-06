@@ -19,6 +19,9 @@ INDEX.md
 .goda/
 # GOCO AI tools
 .goco/
+# GODE: MCP config with local absolute paths, and its knowledge graph
+/.mcp.json
+.gode/
 
 # -------------------------------------------
 # IDE & Editors
