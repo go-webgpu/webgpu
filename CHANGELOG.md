@@ -11,6 +11,9 @@ Bugs at the boundary with wgpu-native v29: some crash the process, some render w
 memory handed to wgpu-native could move or be freed during the call. All are fixed, and each one
 now has a test that fails on v0.5.5.
 
+Thanks to @YindSoft (#32) and @Tnze (#34, #31) for reporting several of the v29 boundary cases;
+the surface/present fix below is @YindSoft's.
+
 ### Fixed
 
 - **Linux amd64 and Intel macOS: every program aborted at `RequestAdapter`** (since v0.5.0)
@@ -76,6 +79,12 @@ now has a test that fails on v0.5.5.
   letting wgpu-native abort.
 - `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
   bytes held whatever the struct padding held. It is now a full `uint32`.
+- **`Surface.GetCurrentTexture` dropped the swapchain image on error statuses, and `Present` ignored a
+  failed presentation.** A Lost, Timeout, Occluded or Error status returned no texture even when
+  wgpu-native had handed one out, so the caller could neither present nor release it; the image stayed
+  acquired and the next call aborted with "Surface image is already acquired". The texture is now returned
+  together with its status (nil only when none was handed out), and `Present` returns an error when
+  `wgpuSurfacePresent` fails, so callers can skip the release. Adapted from #32 by @YindSoft.
 
 ### Known issues
 
