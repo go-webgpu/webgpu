@@ -232,6 +232,14 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 	if !ok {
 		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid front face %d", desc.Primitive.FrontFace)}
 	}
+	// wgpu-native maps the strip index format without panicking (conv.rs
+	// map_index_format(...).ok()); wgpu-core validates it. Keep the value inside
+	// the enum so the error names the field instead of surfacing as a pass error.
+	switch desc.Primitive.StripIndexFormat {
+	case gputypes.IndexFormatUndefined, gputypes.IndexFormatUint16, gputypes.IndexFormatUint32:
+	default:
+		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid strip index format %d", desc.Primitive.StripIndexFormat)}
+	}
 	cullMode, ok := toWGPUCullMode(desc.Primitive.CullMode)
 	if !ok {
 		return nil, &WGPUError{Op: "CreateRenderPipeline", Message: fmt.Sprintf("invalid cull mode %d", desc.Primitive.CullMode)}

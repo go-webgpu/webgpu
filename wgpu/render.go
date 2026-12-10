@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"fmt"
 	"math"
 	"unsafe"
 
@@ -9,6 +10,75 @@ import (
 
 // DepthSliceUndefined is used for 2D textures in color attachments.
 const DepthSliceUndefined uint32 = 0xFFFFFFFF
+
+// buildColorAttachments converts the public attachments to the wire form.
+func buildColorAttachments(atts []RenderPassColorAttachment) ([]renderPassColorAttachment, error) {
+	native := make([]renderPassColorAttachment, len(atts))
+	for i, ca := range atts {
+		var viewHandle uintptr
+		if ca.View != nil {
+			viewHandle = ca.View.handle
+		}
+		var resolveHandle uintptr
+		if ca.ResolveTarget != nil {
+			resolveHandle = ca.ResolveTarget.handle
+		}
+		if err := validateColorAttachment(ca, i); err != nil {
+			return nil, err
+		}
+		native[i] = renderPassColorAttachment{
+			nextInChain:   0,
+			view:          viewHandle,
+			depthSlice:    DepthSliceUndefined, // CRITICAL for 2D textures!
+			resolveTarget: resolveHandle,
+			loadOp:        uint32(ca.LoadOp),
+			storeOp:       uint32(ca.StoreOp),
+			clearValue:    ca.ClearValue,
+		}
+	}
+	return native, nil
+}
+
+// validateColorAttachment rejects ops wgpu-native would panic on. A nil view is
+// a documented "hole" in the colorAttachments array (webgpu.h): wgpu-native
+// skips the entry and never converts its ops, so they are not validated.
+func validateColorAttachment(ca RenderPassColorAttachment, i int) error {
+	if ca.View == nil {
+		return nil
+	}
+	// wgpu-native's map_store_op returns None for Undefined, and the call panics
+	// across the C boundary; reject unknown values here.
+	if ca.LoadOp != gputypes.LoadOpLoad && ca.LoadOp != gputypes.LoadOpClear {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("attachment %d: invalid load op %d", i, ca.LoadOp)}
+	}
+	if ca.StoreOp != gputypes.StoreOpStore && ca.StoreOp != gputypes.StoreOpDiscard {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("attachment %d: invalid store op %d", i, ca.StoreOp)}
+	}
+	return nil
+}
+
+// validateDepthStencilAttachment rejects ops wgpu-native would panic on. Unlike
+// a color attachment, Undefined is legal here: the wire converts it to "no
+// load/store" (a format without that aspect), and only a value outside the enum
+// reaches the panicking map_store_op.
+func validateDepthStencilAttachment(ds *RenderPassDepthStencilAttachment) error {
+	if ds.View == nil {
+		return &WGPUError{Op: "BeginRenderPass", Message: "depth attachment: view is nil"}
+	}
+	if ds.DepthLoadOp != gputypes.LoadOpUndefined && ds.DepthLoadOp != gputypes.LoadOpLoad && ds.DepthLoadOp != gputypes.LoadOpClear {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("depth attachment: invalid load op %d", ds.DepthLoadOp)}
+	}
+	if ds.DepthStoreOp != gputypes.StoreOpUndefined && ds.DepthStoreOp != gputypes.StoreOpStore && ds.DepthStoreOp != gputypes.StoreOpDiscard {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("depth attachment: invalid store op %d", ds.DepthStoreOp)}
+	}
+	if ds.StencilLoadOp != gputypes.LoadOpUndefined && ds.StencilLoadOp != gputypes.LoadOpLoad && ds.StencilLoadOp != gputypes.LoadOpClear {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("stencil attachment: invalid load op %d", ds.StencilLoadOp)}
+	}
+	if ds.StencilStoreOp != gputypes.StoreOpUndefined && ds.StencilStoreOp != gputypes.StoreOpStore && ds.StencilStoreOp != gputypes.StoreOpDiscard {
+		return &WGPUError{Op: "BeginRenderPass", Message: fmt.Sprintf("stencil attachment: invalid store op %d", ds.StencilStoreOp)}
+	}
+	return nil
+}
 
 // TimestampLocationUndefined indicates no timestamp write at this location.
 const TimestampLocationUndefined uint32 = 0xFFFFFFFF
@@ -130,32 +200,18 @@ func (enc *CommandEncoder) BeginRenderPass(desc *RenderPassDescriptor) (*RenderP
 	defer pins.unpin()
 
 	// Build native color attachments
-	nativeColorAttachments := make([]renderPassColorAttachment, len(desc.ColorAttachments))
-	for i, ca := range desc.ColorAttachments {
-		var viewHandle uintptr
-		if ca.View != nil {
-			viewHandle = ca.View.handle
-		}
-
-		var resolveHandle uintptr
-		if ca.ResolveTarget != nil {
-			resolveHandle = ca.ResolveTarget.handle
-		}
-
-		nativeColorAttachments[i] = renderPassColorAttachment{
-			nextInChain:   0,
-			view:          viewHandle,
-			depthSlice:    DepthSliceUndefined, // CRITICAL for 2D textures!
-			resolveTarget: resolveHandle,
-			loadOp:        uint32(ca.LoadOp),
-			storeOp:       uint32(ca.StoreOp),
-			clearValue:    ca.ClearValue,
-		}
+	nativeColorAttachments, err := buildColorAttachments(desc.ColorAttachments)
+	if err != nil {
+		return nil, err
 	}
 
 	// Build depth/stencil attachment if present
 	var depthStencilPtr uintptr
 	if desc.DepthStencilAttachment != nil {
+		if err := validateDepthStencilAttachment(desc.DepthStencilAttachment); err != nil {
+			return nil, err
+		}
+
 		depthRO := False
 		if desc.DepthStencilAttachment.DepthReadOnly {
 			depthRO = True

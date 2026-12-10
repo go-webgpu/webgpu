@@ -2,6 +2,7 @@ package wgpu
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"unsafe"
 )
@@ -82,6 +83,10 @@ func (b *Buffer) mapAsyncStart(mode MapMode, offset, size uint64) (*mapRequest, 
 	}
 	if b == nil || b.handle == 0 {
 		return nil, &WGPUError{Op: "Buffer.MapAsync", Message: "buffer is nil or released"}
+	}
+	// wgpu-native panics on an unknown map mode across the C boundary; reject it here.
+	if mode != MapModeRead && mode != MapModeWrite {
+		return nil, &WGPUError{Op: "Buffer.MapAsync", Message: fmt.Sprintf("invalid map mode %#x", uint64(mode))}
 	}
 
 	mapCallbackOnce.Do(initMapCallback)
