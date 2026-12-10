@@ -80,6 +80,11 @@ the surface/present fix below is @YindSoft's.
   letting wgpu-native abort.
 - `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
   bytes held whatever the struct padding held. It is now a full `uint32`.
+- **`Buffer.GetMappedRange` and `MappedRange` aborted the process on an unmapped buffer or an invalid
+  range.** wgpu-native's `wgpuBufferGetMappedRange` turns every error into a fatal panic across the C
+  boundary, so a misaligned offset, a misaligned size or a range past the end of the buffer killed the
+  program. The checks now run in Go first — mapped state, 8-byte offset alignment, 4-byte size alignment,
+  and the range inside the buffer — and the call returns nil or an error.
 - **`CreateShaderModuleSPIRV` sent the code size after the code pointer** (since v0.5.0). The struct did
   not match `WGPUShaderSourceSPIRV`, so wgpu-native read the size as an address and crashed with an access
   violation. The struct is fixed and the header layout test now covers it.
