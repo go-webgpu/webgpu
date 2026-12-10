@@ -202,7 +202,13 @@ We track these projects for updates:
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **v0.5.0** | Unreleased | wgpu-native v29, error returns, method renames, gputypes aliases, 271 ABI tests, Buffer.Map/MapAsync/MappedRange, Queue.Submit index, CopyTextureToBuffer regions, gogpu/wgpu API parity |
+| **v0.5.6** | 2026-12-10 | wgpu-native v29 ABI fixes (by-value structs, wire layouts, pinned Go memory, enum converters, map state, InstanceExtras), goffi v0.6.8, surface texture on error statuses and `Present` reporting |
+| **v0.5.5** | 2026-08-02 | goffi v0.6.3 (ARM64 HFA checkptr fix) |
+| v0.5.4 | 2026-07-24 | macOS `RequestAdapter` hang fix, Android native-window surface, `Queue.GetTimestampPeriod`, goffi v0.6.2 |
+| v0.5.3 | 2026-07-12 | goffi v0.6.0 (errno and callback fixes), gputypes v0.5.1, x/sys v0.47.0, lint cleanup |
+| v0.5.2 | 2026-05-27 | setup tool hardening (13 security, correctness and UX fixes) |
+| v0.5.1 | 2026-05-27 | auto-setup tool: `cmd/setup`, `setup`, `internal/nativelib` |
+| **v0.5.0** | 2026-05-27 | wgpu-native v29, error returns, method renames, gputypes aliases, 271 ABI tests, Buffer.Map/MapAsync/MappedRange, Queue.Submit index, CopyTextureToBuffer regions, gogpu/wgpu API parity |
 | **v0.4.3** | 2026-03-29 | goffi v0.5.0 (Windows ARM64/Snapdragon X, FreeBSD amd64) |
 | v0.4.2 | 2026-03-04 | goffi v0.4.2 (purego nofakecgo fix) |
 | v0.4.1 | 2026-03-02 | goffi v0.4.1 (ABI compliance hotfix) |

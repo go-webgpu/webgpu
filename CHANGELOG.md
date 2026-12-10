@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.5.6 (2026-12-10)
 
 Bugs at the boundary with wgpu-native v29: some crash the process, some render wrong, and Go
 memory handed to wgpu-native could move or be freed during the call. All are fixed, and each one
