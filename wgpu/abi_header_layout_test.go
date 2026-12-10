@@ -295,6 +295,7 @@ func headerLayoutCases() []headerLayoutCase {
 		{header: "WGPUQueueDescriptor", goType: QueueDescriptor{}},
 		{header: "WGPUShaderModuleDescriptor", goType: ShaderModuleDescriptor{}},
 		{header: "WGPUShaderSourceWGSL", goType: ShaderSourceWGSL{}},
+		{header: "WGPUShaderSourceSPIRV", goType: shaderSourceSPIRVWire{}},
 		{header: "WGPUComputeState", goType: ProgrammableStageDescriptor{}},
 		{header: "WGPUCommandBufferDescriptor", goType: CommandBufferDescriptor{}},
 		{header: "WGPUDeviceDescriptor", goType: deviceDescriptorWire{}},
