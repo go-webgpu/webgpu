@@ -462,9 +462,24 @@ func (cpe *ComputePassEncoder) Handle() uintptr { return cpe.handle }
 // Returns the submission index (uint64) and nil on success. The submission
 // index can be used with Device.Poll to track when work completes.
 // Matches gogpu/wgpu Queue.Submit(commands ...*CommandBuffer) (uint64, error).
+//
+// Submit is one of the device's observation points: a device loss the binding
+// has already latched is delivered to the Device.SetLostCallback registration
+// before the native submit. wgpu-native v29 routes any device error in
+// wgpuQueueSubmit through a fatal path (src/lib.rs:3034), so a loss that only
+// the submit would discover can abort the process; delivering first keeps an
+// already-reported loss from being lost to that abort.
 func (q *Queue) Submit(commands ...*CommandBuffer) (uint64, error) {
 	mustInit()
 	if q == nil || q.handle == 0 || len(commands) == 0 {
+		return 0, nil
+	}
+	if q.device != nil {
+		q.device.deliverLost()
+	}
+	if q.handle == 0 || (q.device != nil && q.device.handle == 0) {
+		// The lost callback released the queue or the device; answer as for a
+		// released object and do not call into native with a zero handle.
 		return 0, nil
 	}
 	handles := make([]uintptr, len(commands))

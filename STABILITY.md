@@ -39,7 +39,8 @@ These APIs are unlikely to change and will follow the deprecation policy below:
 | **Render Pass** | `CommandEncoder.BeginRenderPass`, `RenderPassEncoder.*`, `RenderPassEncoder.End` |
 | **Compute Pass** | `CommandEncoder.BeginComputePass`, `ComputePassEncoder.*`, `ComputePassEncoder.End` |
 | **Surface** | `Surface.Configure`, `Surface.GetCurrentTexture`, `Surface.Present`, `Surface.Release` |
-| **Error handling** | `WGPUError`, `ErrValidation`, `ErrOutOfMemory`, `ErrInternal`, `ErrDeviceLost` |
+| **Error handling** | `WGPUError`, `GPUError`, `ErrValidation`, `ErrOutOfMemory`, `ErrInternal`, `ErrDeviceLost`, `ErrErrorScopeEmpty`, `Device.PushErrorScope`, `Device.PopErrorScope` |
+| **Device loss** | `Device.LostInfo`, `Device.SetLostCallback`, `DeviceLostInfo`, `DeviceLostReason` |
 | **Debug** | `SetDebugMode`, `ReportLeaks`, `ResetLeakTracker` |
 | **Types** | All types in `gputypes` package (external dependency) |
 
@@ -75,9 +76,9 @@ When an API needs to change:
 
 ### Currently Deprecated
 
-| Function | Deprecated in | Replacement | Removal target |
-|----------|--------------|-------------|----------------|
-| `Device.PopErrorScope` | v0.3.0 | `Device.PopErrorScopeAsync` | v1.0.0 |
+None. (The deprecated panicking `Device.PopErrorScope(instance)` wrapper and
+`Device.PopErrorScopeAsync` were removed in the v0.6.0 breaking window; see
+[CHANGELOG.md](CHANGELOG.md).)
 
 ## Breaking Change Policy
 

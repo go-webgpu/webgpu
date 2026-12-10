@@ -14,6 +14,10 @@ func deviceCallbackEntry(status, device, message, userdata1, _ uintptr) uintptr 
 	return handleDeviceCallback(status, device, callbackStringView(message), userdata1)
 }
 
+func deviceLostCallbackEntry(device, reason, message, userdata1, _ uintptr) uintptr {
+	return handleDeviceLostCallback(device, reason, callbackStringView(message), userdata1)
+}
+
 func mapCallbackEntry(status, message, userdata1, _ uintptr) uintptr {
 	return handleMapCallback(status, callbackStringView(message), userdata1)
 }

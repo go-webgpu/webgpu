@@ -504,28 +504,34 @@ func TestNullGuard_RenderPipeline(t *testing.T) {
 	})
 }
 
-// TestNullGuard_PopErrorScopeAsync tests nil device in PopErrorScopeAsync.
-func TestNullGuard_PopErrorScopeAsync(t *testing.T) {
-	if err := Init(); err != nil {
-		t.Fatalf("wgpu-native not available: %v", err)
-	}
-
+// TestNullGuard_PopErrorScope tests nil device in PopErrorScope.
+func TestNullGuard_PopErrorScope(t *testing.T) {
 	var d *Device
-	inst, err := CreateInstance(nil)
-	if err != nil {
-		t.Fatalf("CreateInstance failed: %v", err)
-	}
-	defer inst.Release()
-
-	errType, msg, errResult := d.PopErrorScopeAsync(inst)
-	if errResult == nil {
+	gpuErr, err := d.PopErrorScope()
+	if err == nil {
 		t.Error("expected error for nil device")
 	}
-	if errType != ErrorTypeNoError {
-		t.Errorf("expected ErrorTypeNoError, got %d", errType)
+	if gpuErr != nil {
+		t.Errorf("expected nil GPUError for nil device, got %v", gpuErr)
 	}
-	if msg != "" {
-		t.Errorf("expected empty message, got %q", msg)
+}
+
+// TestNullGuard_DeviceLost tests the device-lost accessors on nil and
+// zero-value devices: they must not touch the native library.
+func TestNullGuard_DeviceLost(t *testing.T) {
+	var d *Device
+	if _, ok := d.LostInfo(); ok {
+		t.Error("nil device reports a loss")
+	}
+	d.SetLostCallback(func(DeviceLostInfo) { t.Error("nil device delivered a loss") })
+
+	zero := &Device{}
+	if _, ok := zero.LostInfo(); ok {
+		t.Error("zero-value device reports a loss")
+	}
+	zero.Release() // should not panic
+	if _, ok := zero.LostInfo(); ok {
+		t.Error("zero-value device reports a loss after Release")
 	}
 }
 

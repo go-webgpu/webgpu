@@ -10,6 +10,7 @@ func TestABICallbackInitializers(t *testing.T) {
 	}{
 		{name: "adapter", init: initAdapterCallback, target: &adapterCallbackPtr},
 		{name: "device", init: initDeviceCallback, target: &deviceCallbackPtr},
+		{name: "device lost", init: initDeviceLostCallback, target: &deviceLostCallbackPtr},
 		{name: "buffer map", init: initMapCallback, target: &mapCallbackPtr},
 		{name: "error scope", init: initErrorScopeCallback, target: &errorScopeCallbackPtr},
 	}

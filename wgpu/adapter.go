@@ -66,10 +66,14 @@ type RequestAdapterCallbackInfo struct {
 
 // adapterRequest holds state for an async adapter request.
 type adapterRequest struct {
-	done    chan struct{}
-	adapter *Adapter
-	status  RequestAdapterStatus
-	message string
+	done chan struct{}
+	// instance is the instance the adapter was requested from, kept so a
+	// device requested from the adapter knows its owning instance (needed for
+	// the error scope's event processing).
+	instance *Instance
+	adapter  *Adapter
+	status   RequestAdapterStatus
+	message  string
 }
 
 var (
@@ -101,7 +105,7 @@ func handleAdapterCallback(status uintptr, adapter uintptr, message StringView, 
 		req.status = RequestAdapterStatus(status)
 		if adapter != 0 {
 			trackResource(adapter, "Adapter")
-			req.adapter = &Adapter{handle: adapter}
+			req.adapter = &Adapter{handle: adapter, instance: req.instance}
 		}
 		req.message = stringViewToString(message)
 		close(req.done)
@@ -129,7 +133,8 @@ func (i *Instance) RequestAdapter(options *RequestAdapterOptions) (*Adapter, err
 
 	// Create request state
 	req := &adapterRequest{
-		done: make(chan struct{}),
+		done:     make(chan struct{}),
+		instance: i,
 	}
 
 	// Register request

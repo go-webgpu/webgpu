@@ -1,5 +1,7 @@
 package wgpu
 
+import "fmt"
+
 // RequestAdapterStatus is the status returned by RequestAdapter callback.
 type RequestAdapterStatus uint32
 
@@ -419,16 +421,41 @@ const (
 )
 
 // ErrorFilter filters error types in error scopes.
+//
+// The values are wgpu's public numbering, where the first usable value is the
+// zero value: Validation=0, OutOfMemory=1, Internal=2. webgpu.h's
+// WGPUErrorFilter counts from 1; toWGPUErrorFilter in convert.go converts by
+// name at the one boundary where the values cross into C.
 type ErrorFilter uint32
 
 const (
 	// ErrorFilterValidation catches validation errors.
-	ErrorFilterValidation ErrorFilter = 0x00000001
+	ErrorFilterValidation ErrorFilter = 0
 	// ErrorFilterOutOfMemory catches out-of-memory errors.
-	ErrorFilterOutOfMemory ErrorFilter = 0x00000002
-	// ErrorFilterInternal catches internal errors.
-	ErrorFilterInternal ErrorFilter = 0x00000003
+	ErrorFilterOutOfMemory ErrorFilter = 1
+	// ErrorFilterInternal names internal errors. wgpu-native v29 implements
+	// only Validation and OutOfMemory: PushErrorScope rejects ErrorFilterInternal
+	// with an error (the native function panics on it, src/lib.rs:2709-2713).
+	// The value remains the category a GPUError reports for an internal error.
+	ErrorFilterInternal ErrorFilter = 2
 )
+
+// errorFilterNames is the text of each ErrorFilter constant, keyed by the
+// constant it names, so the enum's text comes from the enum and a new value
+// cannot be silently left without a name.
+var errorFilterNames = [...]string{
+	ErrorFilterValidation:  "Validation",
+	ErrorFilterOutOfMemory: "OutOfMemory",
+	ErrorFilterInternal:    "Internal",
+}
+
+// String returns a human-readable name for the error filter.
+func (f ErrorFilter) String() string {
+	if uint32(f) < uint32(len(errorFilterNames)) {
+		return errorFilterNames[f]
+	}
+	return fmt.Sprintf("ErrorFilter(%d)", uint32(f))
+}
 
 // ErrorType describes the type of error that occurred.
 type ErrorType uint32
@@ -467,21 +494,22 @@ const (
 )
 
 // DeviceLostReason describes why a device was lost.
-type DeviceLostReason uint32
+//
+// The values are wgpu's public numbering: Unknown=0, Destroyed=1. webgpu.h's
+// WGPUDeviceLostReason counts from 1 and has two further values
+// (CallbackCancelled, FailedCreation); deviceLostReasonFromWire in convert.go
+// converts by name, and any value without a public counterpart — those two
+// included — reports as DeviceLostReasonUnknown.
+type DeviceLostReason int
 
 const (
-	// DeviceLostReasonUnknown indicates the device was lost for an unknown reason.
-	DeviceLostReasonUnknown DeviceLostReason = 0x00000001
-	// DeviceLostReasonDestroyed indicates the device was explicitly destroyed.
-	DeviceLostReasonDestroyed DeviceLostReason = 0x00000002
-	// DeviceLostReasonCallbackCancelled indicates the operation was cancelled (e.g. instance dropped).
-	// Renamed from InstanceDropped in v29.
-	DeviceLostReasonCallbackCancelled DeviceLostReason = 0x00000003
-	// DeviceLostReasonFailedCreation indicates device creation failed.
-	DeviceLostReasonFailedCreation DeviceLostReason = 0x00000004
-	// DeviceLostReasonInstanceDropped is a deprecated alias for CallbackCancelled.
-	// Deprecated: Use DeviceLostReasonCallbackCancelled.
-	DeviceLostReasonInstanceDropped = DeviceLostReasonCallbackCancelled
+	// DeviceLostReasonUnknown is a driver-initiated loss, or any loss reported
+	// through the device-lost callback: wgpu-native v29 hardcodes Destroyed in
+	// its only dispatch, so a callback-delivered loss cannot be told apart from
+	// a destroy.
+	DeviceLostReasonUnknown DeviceLostReason = 0
+	// DeviceLostReasonDestroyed is the loss Device.Release reports.
+	DeviceLostReasonDestroyed DeviceLostReason = 1
 )
 
 // InstanceBackend is a bitflag selecting which graphics backends to enable.
