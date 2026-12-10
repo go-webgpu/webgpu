@@ -16,6 +16,15 @@ type ShaderSourceWGSL struct {
 	Code  StringView
 }
 
+// shaderSourceSPIRVWire is WGPUShaderSourceSPIRV (webgpu.h): the code size
+// comes before the code pointer, which is 8-byte aligned after it.
+type shaderSourceSPIRVWire struct {
+	Chain    ChainedStruct
+	CodeSize uint32  // size_t, number of 32-bit words
+	_pad     [4]byte //nolint:unused // aligns Code to 8 bytes
+	Code     uintptr // const uint32_t* (pinned)
+}
+
 // CreateShaderModuleWGSL creates a shader module from WGSL source code.
 // Returns an error if the FFI call fails or the device is nil.
 func (d *Device) CreateShaderModuleWGSL(code string) (*ShaderModule, error) {
@@ -131,18 +140,13 @@ func (d *Device) CreateShaderModuleSPIRV(label string, spirv []uint32) (*ShaderM
 	var pins ffiPins
 	defer pins.unpin()
 
-	spirvSource := struct {
-		Chain    ChainedStruct
-		Code     uintptr // *uint32
-		CodeSize uint32
-		_pad     [4]byte
-	}{
+	spirvSource := shaderSourceSPIRVWire{
 		Chain: ChainedStruct{
 			Next:  0,
 			SType: uint32(STypeShaderSourceSPIRV),
 		},
-		Code:     pinSlice(&pins, spirv),
 		CodeSize: uint32(len(spirv)),
+		Code:     pinSlice(&pins, spirv),
 	}
 
 	desc := ShaderModuleDescriptor{
