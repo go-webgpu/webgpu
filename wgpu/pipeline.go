@@ -64,6 +64,10 @@ type ComputePipelineDescriptor struct {
 	Layout     *PipelineLayout // nil for auto layout
 	Module     *ShaderModule
 	EntryPoint string
+	// Constants overrides the shader's pipeline-overridable constants (WGSL
+	// `override`), keyed by identifier or @id number as a string. Nil or empty
+	// keeps every default; values must be finite.
+	Constants map[string]float64
 }
 
 // computePipelineDescriptorWire is the FFI-compatible C-layout struct for wgpu-native.
@@ -157,9 +161,16 @@ func (d *Device) CreateComputePipeline(desc *ComputePipelineDescriptor) (*Comput
 	var pins ffiPins
 	defer pins.unpin()
 
+	constantCount, constantsPtr, err := stageConstants(&pins, desc.Constants)
+	if err != nil {
+		return nil, constantsError("CreateComputePipeline", err)
+	}
+
 	compute := ProgrammableStageDescriptor{
-		Module:     desc.Module.handle,
-		EntryPoint: pins.stringView(desc.EntryPoint),
+		Module:        desc.Module.handle,
+		EntryPoint:    pins.stringView(desc.EntryPoint),
+		ConstantCount: constantCount,
+		Constants:     constantsPtr,
 	}
 
 	var layoutHandle uintptr
