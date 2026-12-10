@@ -2,6 +2,7 @@ package wgpu
 
 import (
 	"fmt"
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -18,6 +19,7 @@ type VertexAttribute struct {
 // vertexAttributeWire is the FFI-compatible structure with converted Format.
 // Field order matches webgpu.h v29: nextInChain, format, offset, shaderLocation
 type vertexAttributeWire struct {
+	_              structs.HostLayout
 	NextInChain    uintptr
 	Format         uint32 // converted from gputypes.VertexFormat
 	_pad1          [4]byte
@@ -39,6 +41,7 @@ type VertexBufferLayout struct {
 // v29 BREAKING: nextInChain added as FIRST field in WGPUVertexBufferLayout.
 // Field order matches webgpu.h v29: nextInChain, stepMode, arrayStride, attributeCount, attributes.
 type vertexBufferLayoutWire struct {
+	_              structs.HostLayout
 	NextInChain    uintptr // NEW in v29 (must be 0 unless chaining)
 	StepMode       uint32  // converted from gputypes.VertexStepMode
 	_pad           [4]byte // padding to align arrayStride to 8 bytes
@@ -49,6 +52,7 @@ type vertexBufferLayoutWire struct {
 
 // vertexState is the native structure for vertex stage.
 type vertexState struct {
+	_             structs.HostLayout
 	nextInChain   uintptr    // 8 bytes
 	module        uintptr    // 8 bytes (WGPUShaderModule)
 	entryPoint    StringView // 16 bytes
@@ -62,6 +66,7 @@ type vertexState struct {
 // topology, frontFace and cullMode hold webgpu.h values (see convert.go): they are
 // uint32 so a raw gputypes value cannot be assigned without a converter.
 type primitiveState struct {
+	_                structs.HostLayout
 	nextInChain      uintptr              // 8 bytes
 	topology         uint32               // 4 bytes (WGPUPrimitiveTopology)
 	stripIndexFormat gputypes.IndexFormat // 4 bytes
@@ -73,6 +78,7 @@ type primitiveState struct {
 
 // multisampleState is the native structure for multisample state.
 type multisampleState struct {
+	_                      structs.HostLayout
 	nextInChain            uintptr // 8 bytes
 	count                  uint32  // 4 bytes
 	mask                   uint32  // 4 bytes
@@ -82,6 +88,7 @@ type multisampleState struct {
 
 // BlendComponent describes blend state for a color component.
 type BlendComponent struct {
+	_         structs.HostLayout
 	Operation gputypes.BlendOperation
 	SrcFactor gputypes.BlendFactor
 	DstFactor gputypes.BlendFactor
@@ -89,6 +96,7 @@ type BlendComponent struct {
 
 // BlendState describes how colors are blended.
 type BlendState struct {
+	_     structs.HostLayout
 	Color BlendComponent
 	Alpha BlendComponent
 }
@@ -96,6 +104,7 @@ type BlendState struct {
 // colorTargetStateWire is the native FFI-compatible structure for a color target.
 // CRITICAL: writeMask is uint64 because WGPUColorWriteMaskFlags = WGPUFlags = uint64 in webgpu-headers!
 type colorTargetStateWire struct {
+	_           structs.HostLayout
 	nextInChain uintptr // 8 bytes
 	format      uint32  // 4 bytes (WGPUTextureFormat, converted)
 	_pad1       [4]byte // 4 bytes padding (to align blend to 8)
@@ -105,6 +114,7 @@ type colorTargetStateWire struct {
 
 // fragmentState is the native structure for fragment stage.
 type fragmentState struct {
+	_             structs.HostLayout
 	nextInChain   uintptr    // 8 bytes
 	module        uintptr    // 8 bytes (WGPUShaderModule)
 	entryPoint    StringView // 16 bytes
@@ -116,6 +126,7 @@ type fragmentState struct {
 
 // renderPipelineDescriptor is the native structure for creating a render pipeline.
 type renderPipelineDescriptor struct {
+	_            structs.HostLayout
 	nextInChain  uintptr          // 8 bytes
 	label        StringView       // 16 bytes
 	layout       uintptr          // 8 bytes (WGPUPipelineLayout, nullable)
@@ -164,6 +175,7 @@ type MultisampleState struct {
 
 // StencilFaceState describes stencil operations for a face.
 type StencilFaceState struct {
+	_           structs.HostLayout
 	Compare     gputypes.CompareFunction
 	FailOp      gputypes.StencilOperation
 	DepthFailOp gputypes.StencilOperation
@@ -187,6 +199,7 @@ type DepthStencilState struct {
 // depthStencilStateWire is the native FFI-compatible structure for depth/stencil state.
 // Uses uint32 for format (converted from gputypes).
 type depthStencilStateWire struct {
+	_                   structs.HostLayout
 	nextInChain         uintptr
 	format              uint32 // converted from gputypes.TextureFormat
 	depthWriteEnabled   OptionalBool

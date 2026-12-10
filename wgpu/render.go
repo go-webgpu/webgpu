@@ -3,6 +3,7 @@ package wgpu
 import (
 	"fmt"
 	"math"
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -85,12 +86,14 @@ const TimestampLocationUndefined uint32 = 0xFFFFFFFF
 
 // Color represents RGBA color with double precision.
 type Color struct {
+	_          structs.HostLayout
 	R, G, B, A float64
 }
 
 // renderPassColorAttachment is the native structure for color attachments.
 // Uses uint32 for LoadOp/StoreOp with wgpu-native converted values.
 type renderPassColorAttachment struct {
+	_             structs.HostLayout
 	nextInChain   uintptr // 8 bytes
 	view          uintptr // 8 bytes (WGPUTextureView)
 	depthSlice    uint32  // 4 bytes - MUST be DepthSliceUndefined for 2D!
@@ -103,6 +106,7 @@ type renderPassColorAttachment struct {
 
 // renderPassDescriptor is the native structure for render pass descriptor.
 type renderPassDescriptor struct {
+	_                      structs.HostLayout
 	nextInChain            uintptr    // 8 bytes
 	label                  StringView // 16 bytes
 	colorAttachmentCount   uintptr    // 8 bytes (size_t)
@@ -138,6 +142,7 @@ type RenderPassDepthStencilAttachment struct {
 // v29 added nextInChain as the first field.
 // Uses uint32 for LoadOp/StoreOp with wgpu-native converted values.
 type renderPassDepthStencilAttachment struct {
+	_                 structs.HostLayout
 	nextInChain       uintptr
 	view              uintptr
 	depthLoadOp       uint32 // wgpu-native converted value
@@ -154,6 +159,7 @@ type renderPassDepthStencilAttachment struct {
 // v29: nextInChain added as FIRST field; unifies former RenderPassTimestampWrites and ComputePassTimestampWrites.
 // Layout: nextInChain(8) + querySet(8) + beginningOfPassWriteIndex(4) + endOfPassWriteIndex(4) = 24 bytes.
 type passTimestampWrites struct {
+	_                         structs.HostLayout
 	nextInChain               uintptr // 8 bytes (NEW in v29)
 	querySet                  uintptr // 8 bytes (WGPUQuerySet)
 	beginningOfPassWriteIndex uint32  // 4 bytes

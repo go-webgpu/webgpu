@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+	"structs"
 	"testing"
 	"unsafe"
 
@@ -375,14 +376,30 @@ func TestABIHeaderUnionLayout(t *testing.T) {
 	}
 }
 
+// hostLayoutExempt lists the case types defined outside this module, where the
+// structs.HostLayout marker cannot be added without editing the defining module.
+// gputypes.Extent3D is sent across FFI as is, from github.com/gogpu/gputypes v0.5.1.
+var hostLayoutExempt = map[reflect.Type]string{
+	reflect.TypeOf(gputypes.Extent3D{}): "defined in github.com/gogpu/gputypes, not in this module",
+}
+
 func TestABIHeaderStructLayouts(t *testing.T) {
 	if unsafe.Sizeof(uintptr(0)) != 8 {
 		t.Skip("wire structs carry 64-bit padding; the C layout check applies to 64-bit targets only")
 	}
 	l := parseHeaderLayouts(t)
+	hostLayout := reflect.TypeOf(structs.HostLayout{})
 	for _, c := range append(headerLayoutCases(), platformHeaderLayoutCases()...) {
 		goType := reflect.TypeOf(c.goType)
 		t.Run(c.header+"/"+goType.Name(), func(t *testing.T) {
+			// Every type handed to wgpu-native declares its host C layout explicitly
+			// with a leading "_ structs.HostLayout" field; the exemption covers the
+			// type defined outside this module.
+			if _, ok := hostLayoutExempt[goType]; !ok {
+				if f := goType.Field(0); f.Type != hostLayout {
+					t.Fatalf("%s: first field must be structs.HostLayout, got %s", c.header, f.Type)
+				}
+			}
 			want := l.layout(t, c.header)
 			got := goFields(goType)
 			if goType.Size() != want.size {

@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -62,6 +63,7 @@ type BindGroupLayoutDescriptor struct {
 
 // bufferBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
 type bufferBindingLayoutWire struct {
+	_                structs.HostLayout
 	NextInChain      uintptr
 	Type             uint32 // wgpu-native value (converted from gputypes)
 	HasDynamicOffset Bool
@@ -71,6 +73,7 @@ type bufferBindingLayoutWire struct {
 // samplerBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
 // Size: 16 bytes (8 + 4 + 4 padding) - must match C struct padding
 type samplerBindingLayoutWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr
 	Type        uint32  // wgpu-native value
 	_pad        [4]byte //nolint:unused // padding to 8-byte alignment (C struct padding)
@@ -79,6 +82,7 @@ type samplerBindingLayoutWire struct {
 // textureBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
 // Size: 24 bytes (8 + 4 + 4 + 4 + 4 padding) - must match C struct padding
 type textureBindingLayoutWire struct {
+	_             structs.HostLayout
 	NextInChain   uintptr
 	SampleType    uint32  // wgpu-native value
 	ViewDimension uint32  // wgpu-native value
@@ -89,6 +93,7 @@ type textureBindingLayoutWire struct {
 // storageTextureBindingLayoutWire is the FFI-compatible struct with wgpu-native enum values.
 // Size: 24 bytes (8 + 4 + 4 + 4 + 4 padding) - must match C struct padding
 type storageTextureBindingLayoutWire struct {
+	_             structs.HostLayout
 	NextInChain   uintptr
 	Access        uint32  // wgpu-native value
 	Format        uint32  // wgpu-native value
@@ -100,6 +105,7 @@ type storageTextureBindingLayoutWire struct {
 // CRITICAL: Visibility is uint64 because wgpu-native defines WGPUShaderStageFlags as uint64!
 // BindingArraySize (v29) is always 0: binding arrays are not exposed in the public API.
 type bindGroupLayoutEntryWire struct {
+	_                structs.HostLayout
 	NextInChain      uintptr
 	Binding          uint32
 	_pad             [4]byte //nolint:unused // padding to align Visibility to 8 bytes
@@ -150,6 +156,7 @@ func (e *BindGroupLayoutEntry) toWire() bindGroupLayoutEntryWire {
 
 // bindGroupLayoutDescriptorWire is the FFI-compatible descriptor.
 type bindGroupLayoutDescriptorWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr
 	Label       StringView
 	EntryCount  uintptr
@@ -171,6 +178,7 @@ type BindGroupEntry struct {
 // CRITICAL: layout must match WGPUBindGroupEntry exactly.
 // nextInChain(8)+binding(4)+pad(4)+buffer(8)+offset(8)+size(8)+sampler(8)+textureView(8) = 56 bytes.
 type bindGroupEntryWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Binding     uint32
 	_pad        [4]byte //nolint:unused // padding for FFI alignment
@@ -209,6 +217,7 @@ type BindGroupDescriptor struct {
 
 // bindGroupDescriptorWire is the FFI-compatible C-layout struct for wgpu-native.
 type bindGroupDescriptorWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Label       StringView
 	Layout      uintptr // WGPUBindGroupLayout

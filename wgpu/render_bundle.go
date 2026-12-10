@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -18,6 +19,7 @@ type RenderBundleEncoderDescriptor struct {
 
 // RenderBundleDescriptor describes a render bundle.
 type RenderBundleDescriptor struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Label       StringView
 }
@@ -26,6 +28,7 @@ type RenderBundleDescriptor struct {
 // nextInChain(8)+label(16)+colorFormatCount(8)+colorFormats(8)+
 // depthStencilFormat(4)+sampleCount(4)+depthReadOnly(4)+stencilReadOnly(4) = 56 bytes.
 type renderBundleEncoderDescriptorWire struct {
+	_                  structs.HostLayout
 	nextInChain        uintptr
 	label              StringView
 	colorFormatCount   uintptr

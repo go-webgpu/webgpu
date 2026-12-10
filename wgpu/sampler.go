@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -31,6 +32,7 @@ type SamplerDescriptor struct {
 // magFilter(4)+minFilter(4)+mipmapFilter(4)+lodMinClamp(4)+lodMaxClamp(4)+
 // compare(4)+maxAnisotropy(2)+pad(2) = 64 bytes.
 type samplerDescriptorWire struct {
+	_             structs.HostLayout
 	NextInChain   uintptr                   // 8 bytes
 	Label         StringView                // 16 bytes
 	AddressModeU  gputypes.AddressMode      // 4 bytes

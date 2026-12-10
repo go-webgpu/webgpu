@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -21,6 +22,7 @@ type TextureDescriptor struct {
 // textureDescriptorWire is the FFI-compatible struct with wgpu-native enum values.
 // CRITICAL: Usage is uint64 because wgpu-native defines WGPUTextureUsageFlags as uint64!
 type textureDescriptorWire struct {
+	_               structs.HostLayout
 	NextInChain     uintptr
 	Label           StringView
 	Usage           uint64 // TextureUsage bitflags (uint64 in wgpu-native!)
@@ -49,6 +51,7 @@ type TextureViewDescriptor struct {
 // textureViewDescriptorWire is the FFI-compatible struct with wgpu-native enum values.
 // CRITICAL: Usage is uint64 because wgpu-native defines WGPUTextureUsageFlags as uint64!
 type textureViewDescriptorWire struct {
+	_               structs.HostLayout
 	NextInChain     uintptr
 	Label           StringView
 	Format          uint32 // TextureFormat (converted)
@@ -247,6 +250,7 @@ func (d *Device) CreateTexture(desc *TextureDescriptor) (*Texture, error) {
 // TexelCopyTextureInfo describes a texture for WriteTexture (low-level wire type).
 // Prefer [ImageCopyTexture] for new code — it holds a *Texture handle.
 type TexelCopyTextureInfo struct {
+	_        structs.HostLayout
 	Texture  uintptr
 	MipLevel uint32
 	Origin   gputypes.Origin3D
@@ -256,6 +260,7 @@ type TexelCopyTextureInfo struct {
 // TexelCopyBufferLayout describes buffer layout for WriteTexture (low-level wire type).
 // Prefer [ImageDataLayout] for new code.
 type TexelCopyBufferLayout struct {
+	_            structs.HostLayout
 	Offset       uint64
 	BytesPerRow  uint32
 	RowsPerImage uint32
@@ -263,6 +268,7 @@ type TexelCopyBufferLayout struct {
 
 // TexelCopyBufferInfo describes a buffer source/destination for copy operations.
 type TexelCopyBufferInfo struct {
+	_      structs.HostLayout
 	Layout TexelCopyBufferLayout
 	Buffer uintptr // Buffer handle
 }

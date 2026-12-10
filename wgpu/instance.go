@@ -2,6 +2,7 @@ package wgpu
 
 import (
 	"fmt"
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -27,6 +28,7 @@ type InstanceDescriptor struct {
 // v29 layout: nextInChain(8)+requiredFeatureCount(8)+requiredFeatures(8)+requiredLimits(8) = 32 bytes.
 // The v27 InstanceCapabilities/Features field is removed in v29.
 type instanceDescriptorWire struct {
+	_                    structs.HostLayout
 	NextInChain          uintptr // *ChainedStruct
 	RequiredFeatureCount uintptr // size_t
 	RequiredFeatures     uintptr // *InstanceFeatureName (const)
@@ -37,6 +39,7 @@ type instanceDescriptorWire struct {
 // descriptor to select backends and flags. The DX12, GL and display-handle fields
 // stay zero, which wgpu-native reads as its defaults.
 type instanceExtrasWire struct {
+	_                       structs.HostLayout
 	Chain                   ChainedStruct
 	Backends                uint64 // WGPUInstanceBackend
 	Flags                   uint64 // WGPUInstanceFlag
@@ -56,6 +59,7 @@ type instanceExtrasWire struct {
 // 16-byte union of the Xlib, XCB and Wayland handles. Zero is
 // WGPUNativeDisplayHandleType_None.
 type nativeDisplayHandleWire struct {
+	_    structs.HostLayout
 	Type uint32
 	_pad [4]byte //nolint:unused // padding for FFI alignment
 	Data [16]byte
@@ -64,6 +68,7 @@ type nativeDisplayHandleWire struct {
 // InstanceLimits describes the limits required at instance creation.
 // New in v29 — passed as RequiredLimits in instanceDescriptorWire.
 type InstanceLimits struct {
+	_                    structs.HostLayout
 	NextInChain          uintptr // *ChainedStruct (nullable)
 	TimedWaitAnyMaxCount uint64
 }
@@ -81,6 +86,7 @@ const (
 // ChainedStruct is used for struct chaining (both input and output).
 // In v29 ChainedStructOut was unified with ChainedStruct — use ChainedStruct everywhere.
 type ChainedStruct struct {
+	_     structs.HostLayout
 	Next  uintptr // *ChainedStruct
 	SType uint32
 }

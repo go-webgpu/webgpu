@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -8,6 +9,7 @@ import (
 
 // surfaceDescriptor is the native structure for surface creation.
 type surfaceDescriptor struct {
+	_           structs.HostLayout
 	nextInChain uintptr    // Pointer to platform-specific source
 	label       StringView // 16 bytes
 }
@@ -15,6 +17,7 @@ type surfaceDescriptor struct {
 // surfaceConfigurationWire is the FFI-compatible structure for configuring a surface.
 // Uses uint32 for format (converted from gputypes) and uint64 for usage.
 type surfaceConfigurationWire struct {
+	_               structs.HostLayout
 	nextInChain     uintptr // 8 bytes
 	device          uintptr // 8 bytes (WGPUDevice handle)
 	format          uint32  // 4 bytes (converted from gputypes.TextureFormat)
@@ -30,6 +33,7 @@ type surfaceConfigurationWire struct {
 
 // surfaceTexture is the native structure returned by GetCurrentTexture.
 type surfaceTexture struct {
+	_           structs.HostLayout
 	nextInChain uintptr                        // 8 bytes
 	texture     uintptr                        // 8 bytes (WGPUTexture)
 	status      SurfaceGetCurrentTextureStatus // 4 bytes
@@ -39,6 +43,7 @@ type surfaceTexture struct {
 // surfaceCapabilitiesWire is the FFI-compatible structure for WGPUSurfaceCapabilities.
 // Matches C struct layout from wgpu-native v27.
 type surfaceCapabilitiesWire struct {
+	_                structs.HostLayout
 	nextInChain      uintptr // 8 bytes (WGPUChainedStructOut*)
 	usages           uint64  // 8 bytes (WGPUTextureUsage bitflags)
 	formatCount      uintptr // 8 bytes (size_t)

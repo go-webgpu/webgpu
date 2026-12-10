@@ -3,11 +3,13 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 )
 
 // surfaceSourceWindowsHWND is the native structure for Windows surface creation - 32 bytes.
 type surfaceSourceWindowsHWND struct {
+	_         structs.HostLayout
 	chain     ChainedStruct // 16 bytes: next (8) + sType (4) + padding (4)
 	hinstance uintptr       // 8 bytes - HINSTANCE
 	hwnd      uintptr       // 8 bytes - HWND
@@ -56,6 +58,7 @@ func (inst *Instance) CreateSurfaceFromWindowsHWND(hinstance, hwnd uintptr) (*Su
 
 // surfaceSourceSwapChainPanel is WGPUSurfaceSourceSwapChainPanel from wgpu.h - 24 bytes.
 type surfaceSourceSwapChainPanel struct {
+	_           structs.HostLayout
 	chain       ChainedStruct // 16 bytes: next (8) + sType (4) + padding (4)
 	panelNative uintptr       // 8 bytes - ISwapChainPanelNative*
 }
