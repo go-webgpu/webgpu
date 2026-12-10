@@ -58,6 +58,9 @@ func (b *Buffer) MappedRange(offset, size uint64) (*MappedRange, error) {
 	if b == nil || b.handle == 0 {
 		return nil, &WGPUError{Op: "Buffer.MappedRange", Message: "buffer is nil or released"}
 	}
+	if err := b.validateMappedRange(offset, size); err != nil {
+		return nil, err
+	}
 	ptr := b.GetMappedRange(offset, size)
 	if ptr == nil {
 		return nil, &WGPUError{Op: "Buffer.MappedRange", Message: "buffer not mapped or invalid range"}

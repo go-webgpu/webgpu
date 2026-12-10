@@ -2,11 +2,21 @@ package wgpu
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"unsafe"
 
 	"github.com/go-webgpu/goffi/ffi"
 	"github.com/gogpu/gputypes"
+)
+
+const (
+	// mappedRangeOffsetAlignment is WebGPU's MAP_ALIGNMENT: the offset of a
+	// mapped range must be a multiple of 8.
+	mappedRangeOffsetAlignment = 8
+	// mappedRangeSizeAlignment is WebGPU's COPY_BUFFER_ALIGNMENT: the size of a
+	// mapped range must be a multiple of 4.
+	mappedRangeSizeAlignment = 4
 )
 
 // MapMode specifies the mapping mode for MapAsync.
@@ -204,6 +214,9 @@ func (b *Buffer) GetMappedRange(offset, size uint64) unsafe.Pointer {
 	if b == nil || b.handle == 0 {
 		return nil
 	}
+	if err := b.validateMappedRange(offset, size); err != nil {
+		return nil
+	}
 	ptr, _, _ := procBufferGetMappedRange.Call(
 		b.handle,
 		uintptr(offset),
@@ -227,6 +240,27 @@ func (b *Buffer) Unmap() error {
 	// Unmapping a Pending buffer aborts its request; the late callback is stale.
 	b.mapStateSet(BufferMapStateUnmapped)
 	// wgpu-native returns void for wgpuBufferUnmap; always nil per WebGPU spec.
+	return nil
+}
+
+// validateMappedRange reports why [offset, offset+size) cannot be requested
+// from wgpu-native. wgpuBufferGetMappedRange turns every error into a fatal
+// panic across the C boundary (handle_error_fatal), so the checks run in Go
+// first: the buffer must be mapped, the offset a multiple of 8, the size a
+// multiple of 4, and the range inside the buffer.
+func (b *Buffer) validateMappedRange(offset, size uint64) error {
+	if b.MapState() != BufferMapStateMapped {
+		return &WGPUError{Op: "Buffer.GetMappedRange", Message: "buffer is not mapped"}
+	}
+	if offset%mappedRangeOffsetAlignment != 0 {
+		return &WGPUError{Op: "Buffer.GetMappedRange", Message: fmt.Sprintf("offset %d is not a multiple of %d", offset, mappedRangeOffsetAlignment)}
+	}
+	if size%mappedRangeSizeAlignment != 0 {
+		return &WGPUError{Op: "Buffer.GetMappedRange", Message: fmt.Sprintf("size %d is not a multiple of %d", size, mappedRangeSizeAlignment)}
+	}
+	if total := b.Size(); offset > total || size > total-offset {
+		return &WGPUError{Op: "Buffer.GetMappedRange", Message: fmt.Sprintf("range [%d, %d) exceeds the buffer size %d", offset, offset+size, total)}
+	}
 	return nil
 }
 
