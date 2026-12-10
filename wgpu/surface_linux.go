@@ -26,12 +26,20 @@ type surfaceSourceWaylandSurface struct {
 // CreateSurfaceFromXlibWindow creates a surface from an X11 Xlib window.
 // display is the X11 Display pointer.
 // window is the X11 Window ID (XID).
+//
+// When the instance was created with a DisplayHandle, display must be the same
+// connection; otherwise the call fails with ErrMismatchingDisplayHandle before
+// reaching wgpu-native. A nil display is always rejected with
+// ErrInvalidDisplayHandle.
 func (inst *Instance) CreateSurfaceFromXlibWindow(display uintptr, window uint64) (*Surface, error) {
 	if err := checkInit(); err != nil {
 		return nil, err
 	}
 	if inst == nil || inst.handle == 0 {
 		return nil, &WGPUError{Op: "CreateSurface", Message: "instance is nil or released"}
+	}
+	if err := inst.display.checkSurfaceDisplay(displayHandleXlib, display); err != nil {
+		return nil, err
 	}
 
 	// Build WGPUSurfaceSourceXlibWindow
@@ -67,12 +75,20 @@ func (inst *Instance) CreateSurfaceFromXlibWindow(display uintptr, window uint64
 // CreateSurfaceFromWaylandSurface creates a surface from a Wayland surface.
 // display is the wl_display pointer.
 // surface is the wl_surface pointer.
+//
+// When the instance was created with a DisplayHandle, display must be the same
+// connection; otherwise the call fails with ErrMismatchingDisplayHandle before
+// reaching wgpu-native. A nil display is always rejected with
+// ErrInvalidDisplayHandle.
 func (inst *Instance) CreateSurfaceFromWaylandSurface(display, surface uintptr) (*Surface, error) {
 	if err := checkInit(); err != nil {
 		return nil, err
 	}
 	if inst == nil || inst.handle == 0 {
 		return nil, &WGPUError{Op: "CreateSurface", Message: "instance is nil or released"}
+	}
+	if err := inst.display.checkSurfaceDisplay(displayHandleWayland, display); err != nil {
+		return nil, err
 	}
 
 	// Build WGPUSurfaceSourceWaylandSurface

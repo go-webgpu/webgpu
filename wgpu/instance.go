@@ -22,6 +22,12 @@ type InstanceDescriptor struct {
 	// replace wgpu-native's defaults. Zero (InstanceFlagsNone) keeps the defaults of
 	// the wgpu-native build, as a nil descriptor does.
 	Flags gputypes.InstanceFlags
+	// Display passes the platform display connection (X11 via Xlib, or Wayland)
+	// to wgpu-native's GLES backend; the other backends ignore it. Zero means
+	// none. The handle is the caller's C memory and must outlive the instance
+	// and all its surfaces; nothing is pinned. Every surface created from the
+	// instance must use the same connection.
+	Display DisplayHandle
 }
 
 // instanceDescriptorWire is the FFI-compatible C-layout struct for wgpuCreateInstance.
@@ -36,8 +42,8 @@ type instanceDescriptorWire struct {
 }
 
 // instanceExtrasWire is WGPUInstanceExtras (wgpu.h), chained to the instance
-// descriptor to select backends and flags. The DX12, GL and display-handle fields
-// stay zero, which wgpu-native reads as its defaults.
+// descriptor to select backends and flags and to pass the display handle. The
+// DX12 and GL fields stay zero, which wgpu-native reads as its defaults.
 type instanceExtrasWire struct {
 	_                       structs.HostLayout
 	Chain                   ChainedStruct
@@ -97,8 +103,8 @@ type ChainedStructOut = ChainedStruct
 
 // CreateInstance creates a new WebGPU instance.
 // Pass nil for wgpu-native's default configuration (all backends). A descriptor
-// with Backends or Flags set chains WGPUInstanceExtras; unknown bits in either are
-// an error.
+// with Backends, Flags or Display set chains WGPUInstanceExtras; unknown bits in
+// Backends or Flags and a DisplayHandle with a nil pointer are an error.
 func CreateInstance(desc *InstanceDescriptor) (*Instance, error) {
 	if err := checkInit(); err != nil {
 		return nil, err
@@ -109,24 +115,18 @@ func CreateInstance(desc *InstanceDescriptor) (*Instance, error) {
 	var pins ffiPins
 	defer pins.unpin()
 	var wirePtr uintptr
+	var display DisplayHandle
 	if desc != nil {
+		display = desc.Display
 		wire := instanceDescriptorWire{}
-		// Backends and flags travel in the wgpu-native extension struct; with both
-		// zero, nothing is chained and wgpu-native uses its defaults.
-		if desc.Backends != gputypes.BackendsNone || desc.Flags != gputypes.InstanceFlagsNone {
-			backends, ok := toWGPUInstanceBackends(desc.Backends)
-			if !ok {
-				return nil, &WGPUError{Op: "CreateInstance", Message: fmt.Sprintf("invalid backends %#x", desc.Backends)}
-			}
-			flags, ok := toWGPUInstanceFlags(desc.Flags)
-			if !ok {
-				return nil, &WGPUError{Op: "CreateInstance", Message: fmt.Sprintf("invalid instance flags %#x", desc.Flags)}
-			}
-			extras := instanceExtrasWire{
-				Chain:    ChainedStruct{SType: uint32(STypeInstanceExtras)},
-				Backends: backends,
-				Flags:    flags,
-			}
+		// Backends, flags and the display handle travel in the wgpu-native
+		// extension struct; with everything zero, nothing is chained and
+		// wgpu-native uses its defaults.
+		extras, chained, err := buildInstanceExtras(desc)
+		if err != nil {
+			return nil, err
+		}
+		if chained {
 			wire.NextInChain = pins.ptr(unsafe.Pointer(&extras))
 		}
 		wirePtr = pins.ptr(unsafe.Pointer(&wire))
@@ -138,7 +138,35 @@ func CreateInstance(desc *InstanceDescriptor) (*Instance, error) {
 	}
 
 	trackResource(handle, "Instance")
-	return &Instance{handle: handle}, nil
+	return &Instance{handle: handle, display: display}, nil
+}
+
+// buildInstanceExtras builds WGPUInstanceExtras for the fields the descriptor
+// carries. chained is false when every field is zero: then nothing goes on the
+// nextInChain and wgpu-native uses its defaults, exactly as with a nil
+// descriptor.
+func buildInstanceExtras(desc *InstanceDescriptor) (extras instanceExtrasWire, chained bool, err error) {
+	if desc.Backends == gputypes.BackendsNone && desc.Flags == gputypes.InstanceFlagsNone && desc.Display.IsZero() {
+		return instanceExtrasWire{}, false, nil
+	}
+	backends, ok := toWGPUInstanceBackends(desc.Backends)
+	if !ok {
+		return instanceExtrasWire{}, false, &WGPUError{Op: "CreateInstance", Message: fmt.Sprintf("invalid backends %#x", desc.Backends)}
+	}
+	flags, ok := toWGPUInstanceFlags(desc.Flags)
+	if !ok {
+		return instanceExtrasWire{}, false, &WGPUError{Op: "CreateInstance", Message: fmt.Sprintf("invalid instance flags %#x", desc.Flags)}
+	}
+	display, err := desc.Display.wire()
+	if err != nil {
+		return instanceExtrasWire{}, false, err
+	}
+	return instanceExtrasWire{
+		Chain:         ChainedStruct{SType: uint32(STypeInstanceExtras)},
+		Backends:      backends,
+		Flags:         flags,
+		DisplayHandle: display,
+	}, true, nil
 }
 
 // Release releases the instance resources.

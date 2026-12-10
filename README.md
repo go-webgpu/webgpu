@@ -33,6 +33,7 @@ Pure Go WebGPU bindings using [goffi](https://github.com/go-webgpu/goffi) + [wgp
 | Indirect Drawing (GPU-driven) | ✅ |
 | RenderBundle (pre-recorded commands) | ✅ |
 | Cross-Platform Surface (Win/Linux/macOS) | ✅ |
+| Instance Display Handle (X11/Wayland, GLES) | ✅ |
 | Error Handling (error scopes) | ✅ |
 | QuerySet (GPU timestamps) | ✅ |
 | BindGroupLayout (explicit) | ✅ |

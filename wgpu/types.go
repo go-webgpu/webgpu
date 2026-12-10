@@ -22,7 +22,10 @@ func ptrFromUintptr(p uintptr) unsafe.Pointer {
 
 // Instance is the entry point to the WebGPU API.
 // Create with [CreateInstance], release with [Instance.Release].
-type Instance struct{ handle uintptr }
+type Instance struct {
+	handle  uintptr
+	display DisplayHandle // from InstanceDescriptor.Display; surfaces must match it
+}
 
 // Adapter represents a physical GPU and its capabilities.
 // Obtained via [Instance.RequestAdapter], release with [Adapter.Release].
