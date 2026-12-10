@@ -32,6 +32,11 @@ type Instance struct {
 type Adapter struct {
 	handle uintptr
 	limits Limits // cached at request time, returned by Limits() without FFI call
+
+	// instance is the instance the adapter was requested from. It stays
+	// unexported: it exists so the device can pump its callbacks through
+	// Instance.ProcessEvents, not as public plumbing.
+	instance *Instance
 }
 
 // Device is the logical connection to a GPU, used to create all other resources.
@@ -39,11 +44,41 @@ type Adapter struct {
 type Device struct {
 	handle uintptr
 	limits Limits // cached at request time, returned by Limits() without FFI call
+
+	// instance is the owning instance (set in RequestDevice); the pump for the
+	// device-lost callback goes through Instance.ProcessEvents. Unexported and
+	// with no accessor: the plumbing stays inside.
+	instance *Instance
+	// lostCallbackID keys the device in deviceLostCallbacks for the native
+	// device-lost callback; 0 when no entry is bound.
+	lostCallbackID uintptr
+
+	// lostMu guards the one-way loss latch, the current registration and the
+	// pending delivery. The callback is never invoked while it is held.
+	lostMu       sync.Mutex
+	lostInfo     DeviceLostInfo
+	lost         bool
+	lostCallback func(DeviceLostInfo)
+	// lostPending reports that the current registration is owed one delivery,
+	// made at the next observation point.
+	lostPending bool
+
+	// scopeMu guards scopeDepth, the mirror of the device's native scope
+	// stack. It is never held across a native pop or the pop's callback:
+	// wgpu-native aborts on a pop of an empty stack, so the depth is reserved
+	// in Go before the native call.
+	scopeMu    sync.Mutex
+	scopeDepth int
 }
 
 // Queue is used to submit command buffers and write data to buffers/textures.
 // Obtained via [Device.Queue], release with [Queue.Release].
-type Queue struct{ handle uintptr }
+type Queue struct {
+	handle uintptr
+	// device is the device the queue belongs to (set by Device.Queue); Submit
+	// pumps the device callbacks through it.
+	device *Device
+}
 
 // Buffer represents a block of GPU-accessible memory.
 // Create with [Device.CreateBuffer], release with [Buffer.Release].
@@ -114,7 +149,12 @@ type ComputePassEncoder struct{ handle uintptr }
 
 // Surface represents a platform window surface for presenting rendered frames.
 // Create with platform-specific CreateSurface, release with [Surface.Release].
-type Surface struct{ handle uintptr }
+type Surface struct {
+	handle uintptr
+	// device is the device captured by Configure; Present pumps that device's
+	// callbacks through it.
+	device *Device
+}
 
 // QuerySet holds a set of GPU queries (occlusion or timestamp).
 // Create with [Device.CreateQuerySet], release with [QuerySet.Release].

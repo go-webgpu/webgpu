@@ -274,15 +274,19 @@ if err != nil {
 Use error scopes for detailed GPU error information:
 
 ```go
-device.PushErrorScope(wgpu.ErrorFilterValidation)
+if err := device.PushErrorScope(wgpu.ErrorFilterValidation); err != nil {
+    return err
+}
 
 // ... GPU operations ...
 
-device.PopErrorScope(func(err wgpu.Error) {
-    if err != nil {
-        log.Printf("GPU validation error: %v", err)
-    }
-})
+gpuErr, err := device.PopErrorScope()
+if err != nil {
+    return err
+}
+if gpuErr != nil {
+    log.Printf("GPU validation error: %v", gpuErr)
+}
 ```
 
 ## Known Security Considerations

@@ -1,7 +1,14 @@
-// Package main demonstrates WebGPU error handling using error scopes.
+// Package main demonstrates WebGPU error handling: device-scoped error scopes
+// and device-lost reporting.
+//
+// Error scopes are device-scoped: PushErrorScope opens a scope and
+// PopErrorScope returns what it caught, pumping the device's events through
+// the instance the device came from. PopErrorScope has four outcomes, checked
+// lost-first; the four are shown below.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -9,94 +16,111 @@ import (
 )
 
 func main() {
-	// Initialize WebGPU
 	instance, err := wgpu.CreateInstance(nil)
 	if err != nil {
 		log.Fatalf("Failed to create instance: %v", err)
 	}
-	defer instance.Release()
 
-	// Request adapter
 	adapter, err := instance.RequestAdapter(nil)
 	if err != nil {
+		instance.Release()
 		log.Fatalf("Failed to request adapter: %v", err)
 	}
-	defer adapter.Release()
 
-	// Request device
 	device, err := adapter.RequestDevice(nil)
 	if err != nil {
+		adapter.Release()
+		instance.Release()
 		log.Fatalf("Failed to request device: %v", err)
 	}
-	defer device.Release()
+
+	queue := device.Queue()
+	if queue == nil {
+		device.Release()
+		adapter.Release()
+		instance.Release()
+		log.Fatal("Failed to get queue")
+	}
 
 	fmt.Println("WebGPU device created successfully")
 
-	// Example 1: Basic error scope usage
-	fmt.Println("\n=== Example 1: Basic Error Scope ===")
-	device.PushErrorScope(wgpu.ErrorFilterValidation)
-
-	// Perform some GPU operations (valid ones)
-	queue := device.Queue()
-	if queue == nil {
-		log.Fatal("Failed to get queue")
+	// Case 1: a scope that caught nothing answers (nil, nil).
+	fmt.Println("\n=== Case 1: scope caught nothing ===")
+	if pushErr := device.PushErrorScope(wgpu.ErrorFilterValidation); pushErr != nil {
+		log.Fatalf("PushErrorScope failed: %v", pushErr)
 	}
-	defer queue.Release()
-	fmt.Println("Queue obtained successfully")
+	gpuErr, err := device.PopErrorScope()
+	fmt.Printf("PopErrorScope: gpuErr=%v err=%v\n", gpuErr, err)
 
-	// Pop error scope and check for errors
-	errType, message := device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	if errType != wgpu.ErrorTypeNoError {
-		fmt.Printf("ERROR: Validation error occurred: %s\n", message)
+	// PushErrorScope rejects ErrorFilterInternal (wgpu-native v29 implements
+	// only Validation and OutOfMemory, and its native push panics on the rest)
+	// and any out-of-enum value, and pushes nothing.
+	fmt.Println("\n=== Rejected filters ===")
+	for _, filter := range []wgpu.ErrorFilter{wgpu.ErrorFilterInternal, wgpu.ErrorFilter(99)} {
+		if pushErr := device.PushErrorScope(filter); pushErr != nil {
+			fmt.Printf("PushErrorScope(%d): %v\n", uint32(filter), pushErr)
+		}
+	}
+
+	// Case 2: a captured validation error answers (*GPUError, nil). An empty
+	// buffer usage is invalid, and the error goes to the enclosing scope.
+	fmt.Println("\n=== Case 2: captured validation error ===")
+	if pushErr := device.PushErrorScope(wgpu.ErrorFilterValidation); pushErr != nil {
+		log.Fatalf("PushErrorScope failed: %v", pushErr)
+	}
+	_, _ = device.CreateBuffer(&wgpu.BufferDescriptor{Size: 4}) // usage 0 is invalid
+	gpuErr, err = device.PopErrorScope()
+	if err != nil {
+		log.Fatalf("PopErrorScope failed: %v", err)
+	}
+	if gpuErr != nil {
+		fmt.Printf("captured %s error: %s\n", gpuErr.Type, gpuErr.Message)
+		switch {
+		case errors.Is(gpuErr, wgpu.ErrValidation):
+			fmt.Println("classified as a validation error")
+		case errors.Is(gpuErr, wgpu.ErrOutOfMemory):
+			fmt.Println("classified as an out-of-memory error")
+		case errors.Is(gpuErr, wgpu.ErrInternal):
+			fmt.Println("classified as an internal error")
+		}
 	} else {
-		fmt.Println("No errors captured")
+		fmt.Println("no error captured")
 	}
 
-	// Example 2: Nested error scopes
-	fmt.Println("\n=== Example 2: Nested Error Scopes ===")
-	device.PushErrorScope(wgpu.ErrorFilterValidation) // Outer scope
-	fmt.Println("Pushed outer validation scope")
+	// Case 3: popping a live device with nothing pushed answers
+	// (nil, ErrErrorScopeEmpty) — never a panic.
+	fmt.Println("\n=== Case 3: empty stack ===")
+	gpuErr, err = device.PopErrorScope()
+	fmt.Printf("PopErrorScope: gpuErr=%v err=%v\n", gpuErr, err)
+	if errors.Is(err, wgpu.ErrErrorScopeEmpty) {
+		fmt.Println("classified as ErrErrorScopeEmpty")
+	}
 
-	device.PushErrorScope(wgpu.ErrorFilterValidation) // Inner scope
-	fmt.Println("Pushed inner validation scope")
+	// Case 4: a lost device answers (nil, nil) whatever the stack holds. The
+	// callback fires on the goroutine of the observing call (here Release),
+	// with no internal lock held.
+	fmt.Println("\n=== Case 4: lost device ===")
+	device.SetLostCallback(func(info wgpu.DeviceLostInfo) {
+		fmt.Printf("device lost callback: reason=%v message=%q\n", info.Reason, info.Message)
+	})
+	if pushErr := device.PushErrorScope(wgpu.ErrorFilterValidation); pushErr != nil {
+		log.Fatalf("PushErrorScope failed: %v", pushErr)
+	}
 
-	// Some operations...
-	fmt.Println("Performing GPU operations...")
+	queue.Release()
+	device.Release()
 
-	// Pop inner scope first (LIFO)
-	errType, message = device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	fmt.Printf("Inner scope: errType=%v, message=%q\n", errType, message)
+	info, ok := device.LostInfo()
+	fmt.Printf("LostInfo: %+v ok=%v\n", info, ok)
+	if info.Reason != wgpu.DeviceLostReasonDestroyed {
+		log.Fatalf("expected DeviceLostReasonDestroyed, got %v", info.Reason)
+	}
 
-	// Pop outer scope
-	errType, message = device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	fmt.Printf("Outer scope: errType=%v, message=%q\n", errType, message)
+	gpuErr, err = device.PopErrorScope()
+	fmt.Printf("PopErrorScope on the lost device: gpuErr=%v err=%v\n", gpuErr, err)
 
-	// Example 3: Different error filters
-	fmt.Println("\n=== Example 3: Error Filters ===")
-
-	// Catch validation errors
-	device.PushErrorScope(wgpu.ErrorFilterValidation)
-	fmt.Println("Monitoring for validation errors...")
-	errType, _ = device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	fmt.Printf("Validation filter: errType=%v\n", errType)
-
-	// Catch out-of-memory errors
-	device.PushErrorScope(wgpu.ErrorFilterOutOfMemory)
-	fmt.Println("Monitoring for out-of-memory errors...")
-	errType, _ = device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	fmt.Printf("Out-of-memory filter: errType=%v\n", errType)
-
-	// Catch internal errors
-	device.PushErrorScope(wgpu.ErrorFilterInternal)
-	fmt.Println("Monitoring for internal errors...")
-	errType, _ = device.PopErrorScope(instance) //nolint:staticcheck // example demonstrates deprecated API
-	fmt.Printf("Internal filter: errType=%v\n", errType)
+	adapter.Release()
+	instance.Release()
 
 	fmt.Println("\n=== Error Handling Examples Completed ===")
-
-	// IMPORTANT NOTES:
-	// 1. Always pop every pushed error scope
-	// 2. Error scopes are LIFO (stack-based)
-	// 3. Popping an empty stack will cause a panic (wgpu-native limitation)
-	// 4. Use PopErrorScopeAsync if you need error handling for stack underflow
 }

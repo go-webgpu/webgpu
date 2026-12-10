@@ -155,6 +155,9 @@ func (s *Surface) Configure(device *Device, config *SurfaceConfiguration) error 
 		s.handle,
 		pins.ptr(unsafe.Pointer(&nativeConfig)),
 	)
+	// Capture the device: Present pumps its callbacks (the device-lost
+	// observation point closest to the frame loop).
+	s.device = dev
 	return nil
 }
 
@@ -240,11 +243,23 @@ func surfaceTextureResult(surfTex surfaceTexture) (*SurfaceTexture, bool, error)
 // is unused in the FFI implementation (wgpuSurfacePresent takes no texture arg).
 // Returns nil on success.
 //
+// Present is one of the device's observation points: a device loss the binding
+// has already latched is delivered to the Device.SetLostCallback registration
+// before the native present.
+//
 // On failure it returns an error; wgpu-native has then already dropped the
 // acquisition, so do not release the texture afterwards.
 func (s *Surface) Present(texture ...*SurfaceTexture) error {
 	mustInit()
 	if s == nil || s.handle == 0 {
+		return nil
+	}
+	if s.device != nil {
+		s.device.deliverLost()
+	}
+	if s.handle == 0 || (s.device != nil && s.device.handle == 0) {
+		// The lost callback released the surface or the device; answer as for
+		// a released object and do not call into native with a zero handle.
 		return nil
 	}
 	status, _, _ := procSurfacePresent.Call(s.handle)
@@ -268,6 +283,7 @@ func (s *Surface) Release() {
 		untrackResource(s.handle)
 		procSurfaceRelease.Call(s.handle) //nolint:errcheck
 		s.handle = 0
+		s.device = nil
 	}
 }
 

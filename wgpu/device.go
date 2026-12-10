@@ -21,10 +21,16 @@ type RequestDeviceCallbackInfo struct {
 
 // deviceRequest holds state for an async device request.
 type deviceRequest struct {
-	done    chan struct{}
-	device  *Device
-	status  RequestDeviceStatus
-	message string
+	done chan struct{}
+	// instance is the adapter's owning instance, stored on the device for the
+	// error scope's event processing.
+	instance *Instance
+	// lostCallbackID keys the new device in deviceLostCallbacks; the
+	// device-lost callback is registered with it at creation.
+	lostCallbackID uintptr
+	device         *Device
+	status         RequestDeviceStatus
+	message        string
 }
 
 var (
@@ -53,9 +59,17 @@ func handleDeviceCallback(status uintptr, device uintptr, message StringView, us
 
 	if ok && req != nil {
 		req.status = RequestDeviceStatus(status)
-		if device != 0 {
+		if device != 0 && RequestDeviceStatus(status) == RequestDeviceStatusSuccess {
 			trackResource(device, "Device")
-			req.device = &Device{handle: device}
+			req.device = &Device{
+				handle:         device,
+				instance:       req.instance,
+				lostCallbackID: req.lostCallbackID,
+			}
+			// Bind the device-lost registry key now that the Device object
+			// exists; a callback that fires before this point has no device to
+			// report to, and one that fires later finds the entry.
+			bindDeviceLostCallback(req.lostCallbackID, req.device)
 		}
 		req.message = stringViewToString(message)
 		close(req.done)
@@ -78,12 +92,17 @@ func (a *Adapter) RequestDevice(options *DeviceDescriptor) (*Device, error) {
 		return nil, &WGPUError{Op: "RequestDevice", Message: "adapter is nil or released"}
 	}
 
-	// Initialize callback once
+	// Initialize callbacks once
 	deviceCallbackOnce.Do(initDeviceCallback)
+	deviceLostCallbackOnce.Do(initDeviceLostCallback)
 
-	// Create request state
+	// Create request state. The device-lost registry key is allocated before
+	// the call so the descriptor carries it; the entry itself is bound when
+	// the Device object exists.
 	req := &deviceRequest{
-		done: make(chan struct{}),
+		done:           make(chan struct{}),
+		instance:       a.instance,
+		lostCallbackID: nextDeviceLostCallbackID(),
 	}
 
 	// Register request
@@ -96,20 +115,28 @@ func (a *Adapter) RequestDevice(options *DeviceDescriptor) (*Device, error) {
 	var pins ffiPins
 	defer pins.unpin()
 
-	// Convert Go-idiomatic descriptor to wire format.
-	var optionsPtr uintptr
+	// Convert Go-idiomatic descriptor to wire format. The descriptor is built
+	// even without options: the device-lost callback travels in it, and a nil
+	// descriptor would leave wgpu-native without one.
+	desc := DeviceDescriptor{}
 	if options != nil {
-		wire := deviceDescriptorWire{
-			Label:                pins.stringView(options.Label),
-			RequiredFeatureCount: uintptr(len(options.RequiredFeatures)),
-			RequiredFeatures:     pinSlice(&pins, options.RequiredFeatures),
-		}
-		if options.RequiredLimits != nil {
-			reqLimitsWire := limitsToWire(options.RequiredLimits)
-			wire.RequiredLimits = pins.ptr(unsafe.Pointer(&reqLimitsWire))
-		}
-		optionsPtr = pins.ptr(unsafe.Pointer(&wire))
+		desc = *options
 	}
+	wire := deviceDescriptorWire{
+		Label:                pins.stringView(desc.Label),
+		RequiredFeatureCount: uintptr(len(desc.RequiredFeatures)),
+		RequiredFeatures:     pinSlice(&pins, desc.RequiredFeatures),
+		DeviceLostCallbackInfo: DeviceLostCallbackInfo{
+			Mode:      CallbackModeAllowProcessEvents,
+			Callback:  deviceLostCallbackPtr,
+			Userdata1: req.lostCallbackID,
+		},
+	}
+	if desc.RequiredLimits != nil {
+		reqLimitsWire := limitsToWire(desc.RequiredLimits)
+		wire.RequiredLimits = pins.ptr(unsafe.Pointer(&reqLimitsWire))
+	}
+	optionsPtr := pins.ptr(unsafe.Pointer(&wire))
 
 	// Prepare callback info
 	callbackInfo := RequestDeviceCallbackInfo{
@@ -178,16 +205,30 @@ func (d *Device) Queue() *Queue {
 		return nil
 	}
 	trackResource(handle, "Queue")
-	return &Queue{handle: handle}
+	return &Queue{handle: handle, device: d}
 }
 
 // Poll polls the device for completed work.
 // If wait is true, blocks until there is work to process.
 // Returns true if the queue is empty.
 // This is a wgpu-native extension.
+//
+// Poll is one of the device's observation points: a device loss the binding has
+// already latched is delivered to the Device.SetLostCallback registration
+// before the native poll. wgpu-native v29 routes any device error in
+// wgpuDevicePoll through a fatal path (src/lib.rs:4454), so a loss that only
+// the poll would discover can abort the process; delivering first keeps an
+// already-reported loss from being lost to that abort.
 func (d *Device) Poll(wait bool) bool {
 	mustInit()
 	if d == nil || d.handle == 0 {
+		return true
+	}
+	d.deliverLost()
+	if d.handle == 0 {
+		// The lost callback released the device; answer as for a released
+		// device and do not call into native with a zero handle (wgpu-native
+		// expects a valid device and aborts otherwise).
 		return true
 	}
 	var waitArg uintptr
@@ -199,11 +240,27 @@ func (d *Device) Poll(wait bool) bool {
 }
 
 // Release releases the device resources.
+//
+// Release is the device's last observation point: it reports
+// DeviceLostReasonDestroyed through Device.LostInfo and invokes the
+// registration once (a loss latched earlier is kept and not overwritten), then
+// removes the device from the native device-lost callback registry.
 func (d *Device) Release() {
+	if d == nil {
+		return
+	}
 	if d.handle != 0 {
 		untrackResource(d.handle)
 		procDeviceRelease.Call(d.handle) //nolint:errcheck
 		d.handle = 0
+		// The entry is removed once wgpuDeviceRelease has returned, when the
+		// native callback can no longer reach the device. The loss is recorded
+		// with every lock released; first-wins keeps a driver loss recorded
+		// earlier.
+		unbindDeviceLostCallback(d.lostCallbackID)
+		d.lostCallbackID = 0
+		d.markLost(DeviceLostReasonDestroyed, "device released")
+		d.deliverLost()
 	}
 }
 

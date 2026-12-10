@@ -7,8 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Breaking
+
+- **Error scopes are device-scoped**: `PushErrorScope(ErrorFilter) error` and
+  `PopErrorScope() (*GPUError, error)` replace the previous signatures. The `*Instance`
+  argument is gone: the device keeps its owning instance internally for the pop's event
+  processing. `PopErrorScope` has a four-case contract, lost-first:
+
+  | Outcome | Meaning |
+  |---|---|
+  | `(nil, nil)` | the device is lost — the stack is not inspected |
+  | `(*GPUError, nil)` | the scope caught an error |
+  | `(nil, nil)` | the scope caught nothing (the common path) |
+  | `(nil, ErrErrorScopeEmpty)` | the live device's scope stack was empty |
+
+  `PushErrorScope` returns an error for a filter outside the three WebGPU filters and
+  pushes nothing. The deprecated panicking `PopErrorScope(*Instance)` wrapper is gone.
+- **`PopErrorScopeAsync` removed**: it existed only to avoid the old panic on stack
+  underflow, and `PopErrorScope` now answers that case with `ErrErrorScopeEmpty`.
+  Migration: replace `errType, msg, err := d.PopErrorScopeAsync(inst)` with
+  `gpuErr, err := d.PopErrorScope()` and read `gpuErr.Type` / `gpuErr.Message`; classify
+  the error with `errors.Is(gpuErr, wgpu.ErrValidation)` and the other category sentinels.
+- **`ErrorFilter` renumbered to wgpu's public numbering**: `ErrorFilterValidation` is now
+  0 (was 1), `ErrorFilterOutOfMemory` 1 (was 2), `ErrorFilterInternal` 2 (was 3). The wire
+  values are unchanged — the conversion is by name in `convert.go`. Code that stored the
+  numeric values, or built `ErrorFilter(1)` to mean validation, must use the constants.
+  **wgpu-native v29 limitation:** v29 implements only Validation and OutOfMemory, and its
+  `wgpuDevicePushErrorScope` panics on any other filter (a process abort across FFI).
+  `PushErrorScope(ErrorFilterInternal)` now returns an error and pushes nothing instead of
+  aborting.
+- **`ErrDeviceLost` is a plain sentinel** (`errors.New`), no longer a `*WGPUError` of type
+  `ErrorTypeUnknown`: `errors.Is(err, ErrDeviceLost)` is no longer true for an unknown-type
+  operation error. A device loss is reported by `Device.LostInfo` and
+  `Device.SetLostCallback`, not by an error type, and a lost device answers
+  `PopErrorScope` with `(nil, nil)`.
+- **`DeviceLostReason` renumbered to wgpu's public numbering**:
+  `DeviceLostReasonUnknown` is now 0 (was 1) and `DeviceLostReasonDestroyed` 1 (was 2).
+  The wgpu-native extension reasons (`CallbackCancelled`, `FailedCreation`) and their
+  deprecated aliases are removed; a wire reason without a public counterpart reports as
+  `DeviceLostReasonUnknown`.
+
 ### Added
 
+- **Device-lost reporting**: `Device.SetLostCallback(func(DeviceLostInfo))` and
+  `Device.LostInfo() (DeviceLostInfo, bool)` mirror wgpu's frozen API. The device-lost
+  callback is registered at device creation. wgpu-native v29 invokes it synchronously
+  from whichever API call first observes the loss through the non-fatal error path; the
+  binding records the loss there, and the registered function runs at the next
+  observation point — `Queue.Submit`, `Device.Poll`, `Surface.Present` or
+  `Device.Release` — on that call's goroutine, before its native operation. The first
+  observation wins and is never overwritten (a `Release` after a driver loss keeps the
+  driver's reason and does not fire again); `Release` reports
+  `DeviceLostReasonDestroyed`; each registration is delivered at most once, and a
+  registration made on an already-lost device receives the stored info once. The
+  callback runs before the observation point's native call, so it must not enqueue GPU
+  work, release the device, its queue or its surfaces, or call `Surface.Configure`.
+  **wgpu-native v29 limitation:** v29's only dispatch hardcodes
+  `WGPUDeviceLostReason_Destroyed` even for a driver-initiated loss, so a
+  callback-delivered loss is recorded as `DeviceLostReasonUnknown`; v29 also routes
+  `Queue.Submit` and `Device.Poll` device errors through a fatal path, so a loss those
+  calls are the first to discover can abort the process — a loss already recorded by a
+  non-fatal call is delivered first.
+- **`GPUError`** with `Type ErrorFilter` and `Message`, returned by `PopErrorScope` and
+  classified with `errors.Is` against `ErrValidation`, `ErrOutOfMemory` and
+  `ErrInternal`.
+- **`ErrErrorScopeEmpty`**, the `PopErrorScope` answer for a live device with no scope on
+  its stack.
 - **`Instance.CreateSurfaceFromSwapChainPanel`** (Windows, DX12): a surface from an
   `ISwapChainPanelNative` pointer, through wgpu-native's `WGPUSurfaceSourceSwapChainPanel`.
   wgpu-native creates a composition swap chain and hands it to the object, which can be a WinUI

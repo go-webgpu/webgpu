@@ -384,3 +384,87 @@ func toWGPUInstanceFlags(f gputypes.InstanceFlags) (uint64, bool) {
 	}
 	return out, f == 0
 }
+
+// =============================================================================
+// ErrorFilter conversion
+// Public: Validation=0, OutOfMemory=1, Internal=2 (wgpu's public numbering)
+// wgpu-native: WGPUErrorFilter counts from 1: Validation=1, OutOfMemory=2,
+// Internal=3 (webgpu.h:606)
+//
+// This is the only place the public filter values become the C values; the
+// switch names the constants, so a renumbered public value cannot silently
+// shift the wire value. ok=false rejects a filter before the native call
+// (PushErrorScope pushes nothing then). ErrorFilterInternal reports ok=false
+// despite the header value: wgpu-native v29 implements only Validation and
+// OutOfMemory and panics on every other value (src/lib.rs:2709-2713), so no
+// push may carry it.
+// =============================================================================
+
+// WGPUErrorFilter values (webgpu.h:606).
+const (
+	wgpuErrorFilterValidation  = 1
+	wgpuErrorFilterOutOfMemory = 2
+	wgpuErrorFilterInternal    = 3 // rejected by wgpu-native v29 (src/lib.rs:2709-2713)
+)
+
+func toWGPUErrorFilter(f ErrorFilter) (uint32, bool) {
+	switch f {
+	case ErrorFilterValidation:
+		return wgpuErrorFilterValidation, true
+	case ErrorFilterOutOfMemory:
+		return wgpuErrorFilterOutOfMemory, true
+	default:
+		return 0, false
+	}
+}
+
+// =============================================================================
+// DeviceLostReason conversion
+// Public: Unknown=0, Destroyed=1 (wgpu's public numbering)
+// wgpu-native: WGPUDeviceLostReason counts from 1: Unknown=1, Destroyed=2,
+// CallbackCancelled=3, FailedCreation=4 (webgpu.h:595)
+//
+// The public enum has wgpu's two values only; the two wgpu-native extension
+// reasons, and any value outside the header's, report as Unknown.
+//
+// This conversion is the pure header mapping. The one producer of these values
+// is the device-lost callback, and v29 hardcodes WGPUDeviceLostReason_Destroyed
+// in its only dispatch (ErrorSinkRaw::handle_error, src/lib.rs:513-524) even
+// for a driver-initiated loss; handleDeviceLostCallback therefore reclassifies
+// every callback-delivered loss as DeviceLostReasonUnknown.
+// =============================================================================
+
+// WGPUDeviceLostReason values (webgpu.h:595).
+const (
+	wgpuDeviceLostReasonUnknown   = 1
+	wgpuDeviceLostReasonDestroyed = 2
+)
+
+func deviceLostReasonFromWire(reason uintptr) DeviceLostReason {
+	// The C argument is a 32-bit enum; its upper 32 bits are not part of the
+	// value.
+	switch uint32(reason) {
+	case wgpuDeviceLostReasonUnknown:
+		return DeviceLostReasonUnknown
+	case wgpuDeviceLostReasonDestroyed:
+		return DeviceLostReasonDestroyed
+	default:
+		return DeviceLostReasonUnknown
+	}
+}
+
+// errorFilterFromErrorType maps the WGPUErrorType a popped error scope reports
+// onto the public ErrorFilter a GPUError carries. wgpu-native v29 reports only
+// Validation and OutOfMemory from a scope (src/lib.rs:2676-2688); any other
+// type is the defensive mapping to Internal, the implementation's own class,
+// rather than dropping the captured error.
+func errorFilterFromErrorType(t ErrorType) ErrorFilter {
+	switch t {
+	case ErrorTypeValidation:
+		return ErrorFilterValidation
+	case ErrorTypeOutOfMemory:
+		return ErrorFilterOutOfMemory
+	default:
+		return ErrorFilterInternal
+	}
+}
