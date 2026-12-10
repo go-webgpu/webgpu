@@ -176,9 +176,18 @@ func (s *Surface) GetCurrentTexture() (*SurfaceTexture, bool, error) {
 		pins.ptr(unsafe.Pointer(&surfTex)),
 	)
 
-	result := &SurfaceTexture{
-		Texture: &Texture{handle: surfTex.texture},
-		Status:  surfTex.status,
+	return surfaceTextureResult(surfTex)
+}
+
+// surfaceTextureResult turns a WGPUSurfaceTexture into the public result.
+// The result is returned on error statuses too, with Texture set only when
+// wgpu handed one out. Dropping the handle leaked the acquired swapchain
+// image, and the next GetCurrentTexture aborted with "Surface image is
+// already acquired".
+func surfaceTextureResult(surfTex surfaceTexture) (*SurfaceTexture, bool, error) {
+	result := &SurfaceTexture{Status: surfTex.status}
+	if surfTex.texture != 0 {
+		result.Texture = &Texture{handle: surfTex.texture}
 	}
 
 	switch surfTex.status {
@@ -190,17 +199,17 @@ func (s *Surface) GetCurrentTexture() (*SurfaceTexture, bool, error) {
 	case SurfaceGetCurrentTextureStatusOutdated:
 		return result, false, ErrSurfaceNeedsReconfigure
 	case SurfaceGetCurrentTextureStatusLost:
-		return nil, false, ErrSurfaceLost
+		return result, false, ErrSurfaceLost
 	case SurfaceGetCurrentTextureStatusTimeout:
-		return nil, false, ErrSurfaceTimeout
+		return result, false, ErrSurfaceTimeout
 	case NativeSurfaceGetCurrentTextureStatusOccluded:
 		// wgpu-native v29: window is occluded/minimized (Metal backend only).
 		// No texture is returned; caller should skip this frame and try again.
-		return nil, false, ErrSurfaceOccluded
+		return result, false, ErrSurfaceOccluded
 	default:
 		// v29: SurfaceGetCurrentTextureStatusError (0x06) covers all error cases
 		// including former OutOfMemory (0x06) and DeviceLost (0x07).
-		return nil, false, &WGPUError{Op: "Surface.GetCurrentTexture", Message: "failed to get surface texture"}
+		return result, false, &WGPUError{Op: "Surface.GetCurrentTexture", Message: "failed to get surface texture"}
 	}
 }
 
@@ -213,7 +222,18 @@ func (s *Surface) Present(texture ...*SurfaceTexture) error {
 	if s == nil || s.handle == 0 {
 		return nil
 	}
-	procSurfacePresent.Call(s.handle) //nolint:errcheck
+	status, _, _ := procSurfacePresent.Call(s.handle)
+	return presentResult(status)
+}
+
+// presentResult turns the WGPUStatus of wgpuSurfacePresent into an error.
+// On failure the acquired texture was not presented, and wgpu-native has
+// already dropped the acquisition; a caller that released the texture anyway
+// would make wgpu-native discard it twice and abort ("already acquired").
+func presentResult(status uintptr) error {
+	if WGPUStatus(status) != WGPUStatusSuccess {
+		return &WGPUError{Op: "Surface.Present", Message: "presentation failed"}
+	}
 	return nil
 }
 
