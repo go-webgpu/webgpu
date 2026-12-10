@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SwapChainPanel` or the caller's own implementation that places the swap chain in a
   DirectComposition tree, e.g. under a WebView2 composition controller that has to stay visible
   in fullscreen.
+- **Pipeline-overridable constants**: `Constants map[string]float64` on
+  `ComputePipelineDescriptor`, `VertexState` and `FragmentState`, mirroring gogpu/wgpu. Keys are
+  the shader's override identifiers or `@id` numbers as strings; nil or empty means every
+  override takes its shader default. Constants travel as `WGPUConstantEntry`; an empty key or a
+  non-finite value (NaN, ±Inf) is rejected before the native call.
 
 ## v0.5.6 (2026-12-10)
 
