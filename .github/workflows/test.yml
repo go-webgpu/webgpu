@@ -75,7 +75,13 @@ jobs:
         esac
         echo "Downloading wgpu-native ${WGPU_VERSION} (${ASSET})..."
         curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/${WGPU_VERSION}/${ASSET}" -o wgpu.zip
-        unzip -o wgpu.zip -d wgpu-native
+        # The Windows runner image dropped unzip (2026-12-10); its bsdtar reads zip files.
+        if command -v unzip >/dev/null 2>&1; then
+          unzip -o wgpu.zip -d wgpu-native
+        else
+          mkdir -p wgpu-native
+          "$SYSTEMROOT/System32/tar.exe" -xf wgpu.zip -C wgpu-native
+        fi
         find wgpu-native -name "${LIB_NAME}" -exec cp {} . \;
         ls -la "${LIB_NAME}"
         echo "WGPU_NATIVE_PATH=$PWD/${LIB_NAME}" >> $GITHUB_ENV
