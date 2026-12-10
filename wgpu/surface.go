@@ -70,6 +70,18 @@ type SurfaceTexture struct {
 	Status  SurfaceGetCurrentTextureStatus
 }
 
+// Release releases the texture the surface handed out, if any. It is safe on a
+// nil SurfaceTexture and on a result whose Texture is nil (error statuses).
+// Do not call it after Present returned an error: wgpu-native has already
+// dropped that acquisition, and a second release aborts.
+func (st *SurfaceTexture) Release() {
+	if st == nil || st.Texture == nil {
+		return
+	}
+	st.Texture.Release()
+	st.Texture = nil
+}
+
 // SurfaceCapabilities describes the capabilities of a surface for presentation.
 // Returned by Surface.GetCapabilities() to query supported formats, present modes, etc.
 type SurfaceCapabilities struct {
@@ -159,6 +171,11 @@ func (s *Surface) Unconfigure() {
 // GetCurrentTexture gets the current texture to render to.
 // Returns the texture, a suboptimal flag (true if the surface needs reconfiguration
 // but is still usable this frame), and any error. This matches the gogpu/wgpu API.
+//
+// The result is returned on error statuses too, with Texture set only when
+// wgpu-native handed one out (nil otherwise), so the caller can release it.
+// Use SurfaceTexture.Release rather than Texture.Release, and skip even that
+// when Present returned an error.
 func (s *Surface) GetCurrentTexture() (*SurfaceTexture, bool, error) {
 	if err := checkInit(); err != nil {
 		return nil, false, err
@@ -217,6 +234,9 @@ func surfaceTextureResult(surfTex surfaceTexture) (*SurfaceTexture, bool, error)
 // The texture argument is accepted for API compatibility with gogpu/wgpu but
 // is unused in the FFI implementation (wgpuSurfacePresent takes no texture arg).
 // Returns nil on success.
+//
+// On failure it returns an error; wgpu-native has then already dropped the
+// acquisition, so do not release the texture afterwards.
 func (s *Surface) Present(texture ...*SurfaceTexture) error {
 	mustInit()
 	if s == nil || s.handle == 0 {

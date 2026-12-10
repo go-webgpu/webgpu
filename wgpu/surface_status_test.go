@@ -62,6 +62,32 @@ func TestABISurfaceTextureResultOnErrorStatuses(t *testing.T) {
 	}
 }
 
+func TestABISurfaceTextureRelease(t *testing.T) {
+	stub := &recordingProc{}
+	saved := procTextureRelease
+	procTextureRelease = stub
+	t.Cleanup(func() { procTextureRelease = saved })
+
+	var nilST *SurfaceTexture
+	nilST.Release() // must not panic
+
+	empty := &SurfaceTexture{Status: SurfaceGetCurrentTextureStatusLost}
+	empty.Release() // nil Texture: no native call
+	if stub.calls != 0 {
+		t.Errorf("released a nil texture %d times", stub.calls)
+	}
+
+	st := &SurfaceTexture{Texture: &Texture{handle: 0x77}}
+	st.Release()
+	if stub.calls != 1 || st.Texture != nil {
+		t.Errorf("after Release: calls=%d Texture=%v, want 1 and nil", stub.calls, st.Texture)
+	}
+	st.Release() // idempotent
+	if stub.calls != 1 {
+		t.Errorf("second Release called the native release %d times, want 1 total", stub.calls)
+	}
+}
+
 func TestABIPresentResult(t *testing.T) {
 	if err := presentResult(uintptr(WGPUStatusSuccess)); err != nil {
 		t.Errorf("presentResult(Success) = %v, want nil", err)
