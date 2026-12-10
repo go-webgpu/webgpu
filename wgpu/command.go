@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 
 	"github.com/gogpu/gputypes"
@@ -14,12 +15,14 @@ type CommandEncoderDescriptor struct {
 // commandEncoderDescriptorWire is the FFI-compatible C-layout struct for wgpu-native.
 // nextInChain(8)+label(16) = 24 bytes.
 type commandEncoderDescriptorWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr    // *ChainedStruct
 	Label       StringView // 16 bytes
 }
 
 // CommandBufferDescriptor describes a command buffer.
 type CommandBufferDescriptor struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Label       StringView
 }
@@ -31,6 +34,7 @@ type ComputePassTimestampWrites = PassTimestampWrites
 // computePassDescriptorWire is the native FFI structure for ComputePassDescriptor.
 // v29: timestampWrites field is *WGPUPassTimestampWrites (unified, not separate ComputePassTimestampWrites).
 type computePassDescriptorWire struct {
+	_               structs.HostLayout
 	nextInChain     uintptr    // 8 bytes
 	label           StringView // 16 bytes
 	timestampWrites uintptr    // 8 bytes (*passTimestampWrites, nullable)

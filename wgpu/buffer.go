@@ -3,6 +3,7 @@ package wgpu
 import (
 	"context"
 	"fmt"
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -50,6 +51,7 @@ const (
 
 // BufferMapCallbackInfo holds callback configuration for MapAsync.
 type BufferMapCallbackInfo struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Mode        CallbackMode
 	Callback    uintptr // Function pointer
@@ -162,6 +164,7 @@ type BufferDescriptor struct {
 // CRITICAL: layout must match WGPUBufferDescriptor exactly.
 // nextInChain(8)+label(16)+usage(8)+size(8)+mappedAtCreation(4)+pad(4) = 48 bytes.
 type bufferDescriptorWire struct {
+	_                structs.HostLayout
 	NextInChain      uintptr              // *ChainedStruct
 	Label            StringView           // Buffer label for debugging
 	Usage            gputypes.BufferUsage // How the buffer will be used

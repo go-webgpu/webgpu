@@ -1,6 +1,7 @@
 package wgpu
 
 import (
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -10,6 +11,7 @@ import (
 
 // RequestDeviceCallbackInfo holds callback configuration for RequestDevice.
 type RequestDeviceCallbackInfo struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Mode        CallbackMode
 	Callback    uintptr // Function pointer
@@ -216,6 +218,7 @@ func (q *Queue) Release() {
 
 // DeviceLostCallbackInfo configures the device-lost callback.
 type DeviceLostCallbackInfo struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Mode        CallbackMode
 	Callback    uintptr // Function pointer
@@ -225,6 +228,7 @@ type DeviceLostCallbackInfo struct {
 
 // UncapturedErrorCallbackInfo configures the uncaptured-error callback.
 type UncapturedErrorCallbackInfo struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Callback    uintptr // Function pointer
 	Userdata1   uintptr
@@ -288,6 +292,7 @@ func limitsToWire(l *Limits) limitsWire {
 // v29: Added Label, RequiredFeatureCount, RequiredFeatures, RequiredLimits,
 // DefaultQueue, DeviceLostCallbackInfo, UncapturedErrorCallbackInfo fields.
 type deviceDescriptorWire struct {
+	_                           structs.HostLayout
 	NextInChain                 uintptr // *ChainedStruct
 	Label                       StringView
 	RequiredFeatureCount        uintptr // size_t
@@ -300,6 +305,7 @@ type deviceDescriptorWire struct {
 
 // QueueDescriptor configures queue creation.
 type QueueDescriptor struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Label       StringView
 }

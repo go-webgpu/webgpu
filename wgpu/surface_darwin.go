@@ -3,11 +3,13 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 )
 
 // surfaceSourceMetalLayer is the native structure for macOS surface creation - 24 bytes.
 type surfaceSourceMetalLayer struct {
+	_     structs.HostLayout
 	chain ChainedStruct // 16 bytes: next (8) + sType (4) + padding (4)
 	layer uintptr       // 8 bytes - CAMetalLayer*
 }

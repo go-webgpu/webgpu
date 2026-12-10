@@ -2,6 +2,7 @@ package wgpu
 
 import (
 	"strings"
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -11,6 +12,7 @@ import (
 
 // StringView represents a WebGPU string view (pointer + length).
 type StringView struct {
+	_      structs.HostLayout
 	Data   uintptr // *char
 	Length uintptr // size_t, use SIZE_MAX for null-terminated
 }
@@ -22,6 +24,7 @@ func EmptyStringView() StringView {
 
 // Future represents an async operation handle.
 type Future struct {
+	_  structs.HostLayout
 	ID uint64
 }
 
@@ -42,6 +45,7 @@ type RequestAdapterOptions struct {
 //
 //	forceFallbackAdapter(4)+backendType(4)+compatibleSurface(8) = 32 bytes.
 type requestAdapterOptionsWire struct {
+	_                    structs.HostLayout
 	NextInChain          uintptr // *ChainedStruct
 	FeatureLevel         FeatureLevel
 	PowerPreference      uint32 // WGPUPowerPreference; gputypes.PowerPreference is uint8
@@ -52,6 +56,7 @@ type requestAdapterOptionsWire struct {
 
 // RequestAdapterCallbackInfo holds callback configuration.
 type RequestAdapterCallbackInfo struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Mode        CallbackMode
 	Callback    uintptr // Function pointer
@@ -300,6 +305,7 @@ type Limits struct {
 //     from end to after MaxStorageBufferBindingSize (before MaxVertexBuffers)
 //   - MaxImmediateSize added as LAST field (new in v29)
 type limitsWire struct {
+	_                                         structs.HostLayout
 	NextInChain                               uintptr // *ChainedStruct — NEW in v29
 	MaxTextureDimension1D                     uint32
 	MaxTextureDimension2D                     uint32
@@ -376,6 +382,7 @@ func limitsFromWire(w *limitsWire) Limits {
 // This is the wire format for wgpuAdapterGetFeatures/wgpuDeviceGetFeatures (v29 single-call API).
 // Call SupportedFeaturesFreeMembers after use to release C-allocated memory.
 type SupportedFeatures struct {
+	_            structs.HostLayout
 	FeatureCount uintptr // size_t
 	Features     uintptr // *FeatureName (C-allocated, must free with SupportedFeaturesFreeMembers)
 }
@@ -384,6 +391,7 @@ type SupportedFeatures struct {
 // v29: NextInChain type changed from *ChainedStructOut to *ChainedStruct.
 // v29: SubgroupMinSize and SubgroupMaxSize fields added.
 type AdapterInfo struct {
+	_               structs.HostLayout
 	NextInChain     uintptr // *ChainedStruct (was *ChainedStructOut in v27)
 	Vendor          StringView
 	Architecture    StringView

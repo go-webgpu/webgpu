@@ -1,9 +1,13 @@
 package wgpu
 
-import "unsafe"
+import (
+	"structs"
+	"unsafe"
+)
 
 // querySetDescriptor is the native structure for QuerySet descriptor (32 bytes).
 type querySetDescriptor struct {
+	_           structs.HostLayout
 	nextInChain uintptr    // 8 bytes
 	label       StringView // 16 bytes
 	queryType   QueryType  // 4 bytes

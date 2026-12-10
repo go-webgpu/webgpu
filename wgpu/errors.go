@@ -2,6 +2,7 @@ package wgpu
 
 import (
 	"fmt"
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -35,6 +36,7 @@ func (d *Device) PushErrorScope(filter ErrorFilter) {
 
 // popErrorScopeCallbackInfo matches WGPUPopErrorScopeCallbackInfo C struct.
 type popErrorScopeCallbackInfo struct {
+	_           structs.HostLayout
 	nextInChain uintptr // *ChainedStruct
 	mode        CallbackMode
 	callback    uintptr // function pointer

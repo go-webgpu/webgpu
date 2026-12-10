@@ -3,11 +3,13 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 )
 
 // surfaceSourceXlibWindow is the native structure for X11 via Xlib surface creation - 32 bytes.
 type surfaceSourceXlibWindow struct {
+	_       structs.HostLayout
 	chain   ChainedStruct // 16 bytes: next (8) + sType (4) + padding (4)
 	display uintptr       // 8 bytes - Display*
 	window  uint64        // 8 bytes - Window (XID on 64-bit)
@@ -15,6 +17,7 @@ type surfaceSourceXlibWindow struct {
 
 // surfaceSourceWaylandSurface is the native structure for Wayland surface creation - 32 bytes.
 type surfaceSourceWaylandSurface struct {
+	_       structs.HostLayout
 	chain   ChainedStruct // 16 bytes: next (8) + sType (4) + padding (4)
 	display uintptr       // 8 bytes - wl_display*
 	surface uintptr       // 8 bytes - wl_surface*

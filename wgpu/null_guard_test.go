@@ -328,7 +328,7 @@ func TestNullGuard_RenderPassEncoder(t *testing.T) {
 	})
 
 	t.Run("SetBlendConstant", func(t *testing.T) {
-		rpe.SetBlendConstant(&Color{1, 1, 1, 1}) // should not panic
+		rpe.SetBlendConstant(&Color{R: 1, G: 1, B: 1, A: 1}) // should not panic
 	})
 
 	t.Run("SetStencilReference", func(t *testing.T) {

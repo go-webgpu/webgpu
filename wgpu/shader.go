@@ -1,17 +1,20 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 )
 
 // ShaderModuleDescriptor describes a shader module to create.
 type ShaderModuleDescriptor struct {
+	_           structs.HostLayout
 	NextInChain uintptr    // *ChainedStruct
 	Label       StringView // Shader module label for debugging
 }
 
 // ShaderSourceWGSL provides WGSL source code for shader creation.
 type ShaderSourceWGSL struct {
+	_     structs.HostLayout
 	Chain ChainedStruct
 	Code  StringView
 }
@@ -19,6 +22,7 @@ type ShaderSourceWGSL struct {
 // shaderSourceSPIRVWire is WGPUShaderSourceSPIRV (webgpu.h): the code size
 // comes before the code pointer, which is 8-byte aligned after it.
 type shaderSourceSPIRVWire struct {
+	_        structs.HostLayout
 	Chain    ChainedStruct
 	CodeSize uint32  // size_t, number of 32-bit words
 	_pad     [4]byte //nolint:unused // aligns Code to 8 bytes

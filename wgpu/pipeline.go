@@ -1,11 +1,13 @@
 package wgpu
 
 import (
+	"structs"
 	"unsafe"
 )
 
 // ProgrammableStageDescriptor describes a programmable shader stage.
 type ProgrammableStageDescriptor struct {
+	_             structs.HostLayout
 	NextInChain   uintptr    // *ChainedStruct
 	Module        uintptr    // WGPUShaderModule
 	EntryPoint    StringView // Entry point function name
@@ -25,6 +27,7 @@ type PipelineLayoutDescriptor struct {
 // CRITICAL: layout must match WGPUPipelineLayoutDescriptor exactly.
 // nextInChain(8)+label(16)+bindGroupLayoutCount(8)+bindGroupLayouts(8)+immediateSize(4)+pad(4) = 48 bytes.
 type pipelineLayoutDescriptorWire struct {
+	_                    structs.HostLayout
 	NextInChain          uintptr // *ChainedStruct
 	Label                StringView
 	BindGroupLayoutCount uintptr // size_t
@@ -38,6 +41,7 @@ type pipelineLayoutDescriptorWire struct {
 // v29 BREAKING: maxPushConstantSize renamed to maxImmediateSize; maxNonSamplerBindings and
 // maxBindingArrayElementsPerShaderStage added.
 type NativeLimits struct {
+	_                                     structs.HostLayout
 	Chain                                 ChainedStruct // chain.SType must be STypeNativeLimits
 	MaxImmediateSize                      uint32        // was maxPushConstantSize in v27
 	MaxNonSamplerBindings                 uint32        // max live non-sampler bindings (DX12 only)
@@ -48,6 +52,7 @@ type NativeLimits struct {
 // Chain via NextInChain in PipelineLayoutDescriptor with SType = STypePipelineLayoutExtras.
 // v29 BREAKING: pushConstantRangeCount/pushConstantRanges replaced by immediateDataSize.
 type PipelineLayoutExtras struct {
+	_                 structs.HostLayout
 	Chain             ChainedStruct // chain.SType must be STypePipelineLayoutExtras
 	ImmediateDataSize uint32        // bytes of immediate data for shaders (requires NativeFeatureImmediates)
 }
@@ -65,6 +70,7 @@ type ComputePipelineDescriptor struct {
 // CRITICAL: layout must match WGPUComputePipelineDescriptor exactly.
 // nextInChain(8)+label(16)+layout(8)+compute(48) = 80 bytes.
 type computePipelineDescriptorWire struct {
+	_           structs.HostLayout
 	NextInChain uintptr // *ChainedStruct
 	Label       StringView
 	Layout      uintptr // WGPUPipelineLayout (nullable)
