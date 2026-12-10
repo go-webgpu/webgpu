@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **`Instance.CreateSurfaceFromSwapChainPanel`** (Windows, DX12): a surface from an
+  `ISwapChainPanelNative` pointer, through wgpu-native's `WGPUSurfaceSourceSwapChainPanel`.
+  wgpu-native creates a composition swap chain and hands it to the object, which can be a WinUI
+  `SwapChainPanel` or the caller's own implementation that places the swap chain in a
+  DirectComposition tree, e.g. under a WebView2 composition controller that has to stay visible
+  in fullscreen.
+
 ## v0.5.6 (2026-12-10)
 
 Bugs at the boundary with wgpu-native v29: some crash the process, some render wrong, and Go
