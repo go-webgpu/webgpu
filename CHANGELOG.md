@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the shader's override identifiers or `@id` numbers as strings; nil or empty means every
   override takes its shader default. Constants travel as `WGPUConstantEntry`; an empty key or a
   non-finite value (NaN, ±Inf) is rejected before the native call.
+- **`InstanceDescriptor.Display` and `DisplayHandle`**: the platform display connection (X11 via
+  Xlib, or Wayland) for wgpu-native's GLES backend on Wayland, mirroring gogpu/wgpu.
+  `DisplayHandleFromXlib`, `DisplayHandleFromWayland`, `IsZero`; the zero value means none.
+  `CreateInstance` rejects a nil display pointer with `ErrInvalidDisplayHandle` (wgpu-native
+  aborts on a NULL display), and `CreateSurfaceFromXlibWindow`/`CreateSurfaceFromWaylandSurface`
+  reject a nil pointer or a connection different from the instance's with
+  `ErrInvalidDisplayHandle`/`ErrMismatchingDisplayHandle` before reaching wgpu-native.
 
 ## v0.5.6 (2026-12-10)
 

@@ -18,6 +18,17 @@ var (
 	ErrInternal = &WGPUError{Type: ErrorTypeInternal}
 	// ErrDeviceLost matches device lost errors.
 	ErrDeviceLost = &WGPUError{Type: ErrorTypeUnknown, Message: "device lost"}
+	// ErrInvalidDisplayHandle is returned for a display-handle pointer that is
+	// nil: by CreateInstance (wgpu-native panics on a NULL display and the panic
+	// aborts across the FFI boundary) and by the surface constructors
+	// (wgpu-native wraps the surface display in NonNull::new_unchecked, so a
+	// NULL is undefined behaviour rather than a validation error).
+	ErrInvalidDisplayHandle = &WGPUError{Message: "display handle has a nil display pointer"}
+	// ErrMismatchingDisplayHandle is returned by CreateSurfaceFromXlibWindow and
+	// CreateSurfaceFromWaylandSurface for a surface whose display connection
+	// differs from the instance's DisplayHandle: wgpu-native requires every
+	// surface of an instance to use the same connection.
+	ErrMismatchingDisplayHandle = &WGPUError{Op: "CreateSurface", Message: "surface display does not match the instance display handle"}
 )
 
 // WGPUError represents a WebGPU operation error with context.
