@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## v0.5.6 (2026-12-10)
 
 Bugs at the boundary with wgpu-native v29: some crash the process, some render wrong, and Go
-memory handed to wgpu-native could move or be freed during the call. All are fixed, and each one
-now has a test that fails on v0.5.5.
+memory handed to wgpu-native could move or be freed during the call. All are fixed. Every fix has
+a test; each one but the surface status behaviour fails on v0.5.5, and that behaviour has its own
+tests for every status.
 
 Thanks to @YindSoft (#32) and @Tnze (#34, #31) for reporting several of the v29 boundary cases;
 the surface/present fix below is @YindSoft's.
@@ -79,12 +80,15 @@ the surface/present fix below is @YindSoft's.
   letting wgpu-native abort.
 - `RequestAdapterOptions.PowerPreference` was written into a 4-byte C field as 1 byte. The upper
   bytes held whatever the struct padding held. It is now a full `uint32`.
-- **`Surface.GetCurrentTexture` dropped the swapchain image on error statuses, and `Present` ignored a
-  failed presentation.** A Lost, Timeout, Occluded or Error status returned no texture even when
-  wgpu-native had handed one out, so the caller could neither present nor release it; the image stayed
-  acquired and the next call aborted with "Surface image is already acquired". The texture is now returned
-  together with its status (nil only when none was handed out), and `Present` returns an error when
-  `wgpuSurfacePresent` fails, so callers can skip the release. Adapted from #32 by @YindSoft.
+- **`CreateShaderModuleSPIRV` sent the code size after the code pointer** (since v0.5.0). The struct did
+  not match `WGPUShaderSourceSPIRV`, so wgpu-native read the size as an address and crashed with an access
+  violation. The struct is fixed and the header layout test now covers it.
+- **`Surface.GetCurrentTexture` dropped the result on error statuses, and `Present` ignored a failed
+  presentation.** A Lost, Timeout, Occluded or Error status returned no result at all: the caller could
+  not release a texture the backend had handed out, and a leaked acquisition made the next call abort with
+  "Surface image is already acquired". The result is now always returned with its status, `Texture` is set
+  only when wgpu-native hands one out, `SurfaceTexture.Release` is nil-safe, and `Present` reports a failed
+  presentation so callers skip the release. Adapted from #32 by @YindSoft.
 
 ### Known issues
 
@@ -109,7 +113,7 @@ the surface/present fix below is @YindSoft's.
   - wgpu-native v29.0.0.0 `src/unimplemented.rs` and `ffi/wgpu.h` (the native extensions).
 - No-GPU tests, run in CI:
   - every enum converter and every enum passed by direct cast, checked against `webgpu.h`;
-  - the C layout of every struct passed to wgpu-native (69 structs, including the `wgpu.h`
+  - the C layout of every struct passed to wgpu-native (70 structs, including the `wgpu.h`
     extensions `NativeLimits`, `PipelineLayoutExtras` and `InstanceExtras` with its display-handle
     union), computed from the headers and compared field by field (offset and size);
   - the instance backend and flag conversions, against the `wgpu.h` constants;
