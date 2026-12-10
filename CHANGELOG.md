@@ -84,11 +84,12 @@ the surface/present fix below is @YindSoft's.
   not match `WGPUShaderSourceSPIRV`, so wgpu-native read the size as an address and crashed with an access
   violation. The struct is fixed and the header layout test now covers it.
 - **`Surface.GetCurrentTexture` dropped the result on error statuses, and `Present` ignored a failed
-  presentation.** A Lost, Timeout, Occluded or Error status returned no result at all: the caller could
-  not release a texture the backend had handed out, and a leaked acquisition made the next call abort with
-  "Surface image is already acquired". The result is now always returned with its status, `Texture` is set
-  only when wgpu-native hands one out, `SurfaceTexture.Release` is nil-safe, and `Present` reports a failed
-  presentation so callers skip the release. Adapted from #32 by @YindSoft.
+  presentation.** A Lost, Timeout, Occluded or Error status returned no result at all, so the caller could
+  neither see the status nor release anything defensively, and a lost swapchain image made the next call
+  abort with "Surface image is already acquired". The result is now always returned with its status,
+  `Texture` is set only when wgpu-native hands one out (defensive: the v29 error statuses return none),
+  `SurfaceTexture.Release` is nil-safe, and `Present` reports a failed presentation so callers skip the
+  release. Adapted from #32 by @YindSoft.
 
 ### Known issues
 
@@ -113,7 +114,7 @@ the surface/present fix below is @YindSoft's.
   - wgpu-native v29.0.0.0 `src/unimplemented.rs` and `ffi/wgpu.h` (the native extensions).
 - No-GPU tests, run in CI:
   - every enum converter and every enum passed by direct cast, checked against `webgpu.h`;
-  - the C layout of every struct passed to wgpu-native (70 structs, including the `wgpu.h`
+  - the C layout of every struct passed to wgpu-native (72 structs, including the `wgpu.h`
     extensions `NativeLimits`, `PipelineLayoutExtras` and `InstanceExtras` with its display-handle
     union), computed from the headers and compared field by field (offset and size);
   - the instance backend and flag conversions, against the `wgpu.h` constants;

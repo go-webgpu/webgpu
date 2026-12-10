@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"unsafe"
+
+	"github.com/gogpu/gputypes"
 )
 
 type cField struct {
@@ -296,6 +298,8 @@ func headerLayoutCases() []headerLayoutCase {
 		{header: "WGPUShaderModuleDescriptor", goType: ShaderModuleDescriptor{}},
 		{header: "WGPUShaderSourceWGSL", goType: ShaderSourceWGSL{}},
 		{header: "WGPUShaderSourceSPIRV", goType: shaderSourceSPIRVWire{}},
+		{header: "WGPURenderBundleDescriptor", goType: RenderBundleDescriptor{}},
+		{header: "WGPUExtent3D", goType: gputypes.Extent3D{}},
 		{header: "WGPUComputeState", goType: ProgrammableStageDescriptor{}},
 		{header: "WGPUCommandBufferDescriptor", goType: CommandBufferDescriptor{}},
 		{header: "WGPUDeviceDescriptor", goType: deviceDescriptorWire{}},
