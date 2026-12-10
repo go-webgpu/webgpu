@@ -302,6 +302,7 @@ func headerLayoutCases() []headerLayoutCase {
 		{header: "WGPURenderBundleDescriptor", goType: RenderBundleDescriptor{}},
 		{header: "WGPUExtent3D", goType: gputypes.Extent3D{}},
 		{header: "WGPUComputeState", goType: ProgrammableStageDescriptor{}},
+		{header: "WGPUConstantEntry", goType: constantEntryWire{}},
 		{header: "WGPUCommandBufferDescriptor", goType: CommandBufferDescriptor{}},
 		{header: "WGPUDeviceDescriptor", goType: deviceDescriptorWire{}},
 		{header: "WGPUBufferDescriptor", goType: bufferDescriptorWire{}},

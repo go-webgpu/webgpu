@@ -149,6 +149,10 @@ type VertexState struct {
 	Module     *ShaderModule
 	EntryPoint string
 	Buffers    []VertexBufferLayout
+	// Constants overrides the shader's pipeline-overridable constants (WGSL
+	// `override`), keyed by identifier or @id number as a string. Nil or empty
+	// keeps every default; values must be finite.
+	Constants map[string]float64
 }
 
 // FragmentState describes the fragment stage of a render pipeline.
@@ -156,6 +160,10 @@ type FragmentState struct {
 	Module     *ShaderModule
 	EntryPoint string
 	Targets    []ColorTargetState
+	// Constants overrides the shader's pipeline-overridable constants (WGSL
+	// `override`), keyed by identifier or @id number as a string. Nil or empty
+	// keeps every default; values must be finite.
+	Constants map[string]float64
 }
 
 // PrimitiveState describes how primitives are assembled.
@@ -261,13 +269,25 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 	var pins ffiPins
 	defer pins.unpin()
 
+	vertexConstantCount, vertexConstants, err := stageConstants(&pins, desc.Vertex.Constants)
+	if err != nil {
+		return nil, constantsError("CreateRenderPipeline", err)
+	}
+	var fragmentConstantCount, fragmentConstants uintptr
+	if desc.Fragment != nil {
+		fragmentConstantCount, fragmentConstants, err = stageConstants(&pins, desc.Fragment.Constants)
+		if err != nil {
+			return nil, constantsError("CreateRenderPipeline", err)
+		}
+	}
+
 	// Build vertex state
 	nativeVertex := vertexState{
 		nextInChain:   0,
 		module:        desc.Vertex.Module.handle,
 		entryPoint:    pins.stringView(desc.Vertex.EntryPoint),
-		constantCount: 0,
-		constants:     0,
+		constantCount: vertexConstantCount,
+		constants:     vertexConstants,
 		bufferCount:   uintptr(len(desc.Vertex.Buffers)),
 	}
 
@@ -370,8 +390,8 @@ func (d *Device) CreateRenderPipeline(desc *RenderPipelineDescriptor) (*RenderPi
 			nextInChain:   0,
 			module:        desc.Fragment.Module.handle,
 			entryPoint:    pins.stringView(desc.Fragment.EntryPoint),
-			constantCount: 0,
-			constants:     0,
+			constantCount: fragmentConstantCount,
+			constants:     fragmentConstants,
 			targetCount:   uintptr(len(desc.Fragment.Targets)),
 			targets:       pinSlice(&pins, nativeTargets),
 		}
