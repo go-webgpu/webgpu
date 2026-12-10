@@ -26,10 +26,14 @@ func buildColorAttachments(atts []RenderPassColorAttachment) ([]renderPassColorA
 		if err := validateColorAttachment(ca, i); err != nil {
 			return nil, err
 		}
+		depthSlice := DepthSliceUndefined // CRITICAL for 2D textures!
+		if ca.DepthSlice != nil {
+			depthSlice = *ca.DepthSlice
+		}
 		native[i] = renderPassColorAttachment{
 			nextInChain:   0,
 			view:          viewHandle,
-			depthSlice:    DepthSliceUndefined, // CRITICAL for 2D textures!
+			depthSlice:    depthSlice,
 			resolveTarget: resolveHandle,
 			loadOp:        uint32(ca.LoadOp),
 			storeOp:       uint32(ca.StoreOp),
@@ -43,6 +47,14 @@ func buildColorAttachments(atts []RenderPassColorAttachment) ([]renderPassColorA
 // a documented "hole" in the colorAttachments array (webgpu.h): wgpu-native
 // skips the entry and never converts its ops, so they are not validated.
 func validateColorAttachment(ca RenderPassColorAttachment, i int) error {
+	// 0xFFFFFFFF is the wire's "undefined" sentinel; a caller passing it through
+	// the pointer means something else, so reject it instead of reading it as
+	// undefined. Checked before the hole shortcut so the rule is uniform.
+	// Carries the validation filter like wgpu-core's own errors.
+	if ca.DepthSlice != nil && *ca.DepthSlice == DepthSliceUndefined {
+		return &WGPUError{Op: "BeginRenderPass", Type: ErrorTypeValidation,
+			Message: fmt.Sprintf("attachment %d: DepthSlice must not be 0xFFFFFFFF; use nil for undefined", i)}
+	}
 	if ca.View == nil {
 		return nil
 	}
@@ -119,6 +131,10 @@ type RenderPassColorAttachment struct {
 	LoadOp        gputypes.LoadOp
 	StoreOp       gputypes.StoreOp
 	ClearValue    Color
+	// DepthSlice selects the slice for a 3D-view attachment. nil means
+	// undefined (a 2D view); a non-nil 0xFFFFFFFF is an error, never read as
+	// undefined. Setting it on a view that is not 3D is rejected by wgpu-core.
+	DepthSlice *uint32
 }
 
 // RenderPassDepthStencilAttachment describes a depth/stencil attachment (user API).
