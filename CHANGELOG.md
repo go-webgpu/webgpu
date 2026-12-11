@@ -5,7 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.6.0 (2026-12-11)
+
+See [docs/MIGRATION-v0.6.md](docs/MIGRATION-v0.6.md) for before → after examples of the
+breaking changes below.
 
 ### Breaking
 
@@ -42,10 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Device.SetLostCallback`, not by an error type, and a lost device answers
   `PopErrorScope` with `(nil, nil)`.
 - **`DeviceLostReason` renumbered to wgpu's public numbering**:
-  `DeviceLostReasonUnknown` is now 0 (was 1) and `DeviceLostReasonDestroyed` 1 (was 2).
-  The wgpu-native extension reasons (`CallbackCancelled`, `FailedCreation`) and their
-  deprecated aliases are removed; a wire reason without a public counterpart reports as
-  `DeviceLostReasonUnknown`.
+  `DeviceLostReasonUnknown` is now 0 (was 1) and `DeviceLostReasonDestroyed` 1 (was 2); the
+  underlying type is now `int`. The wgpu-native extension reasons (`CallbackCancelled`,
+  `FailedCreation`) and their deprecated aliases are removed; a wire reason without a public
+  counterpart reports as `DeviceLostReasonUnknown`.
 
 ### Added
 
@@ -91,6 +94,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aborts on a NULL display), and `CreateSurfaceFromXlibWindow`/`CreateSurfaceFromWaylandSurface`
   reject a nil pointer or a connection different from the instance's with
   `ErrInvalidDisplayHandle`/`ErrMismatchingDisplayHandle` before reaching wgpu-native.
+- **`RenderPassColorAttachment.DepthSlice *uint32`**: render into one slice of a 3D-texture
+  view. nil means undefined (the wire sentinel); an explicit `0xFFFFFFFF` is rejected with the
+  validation filter instead of being read as undefined. The view-shape rule (a 3D view requires
+  a slice, a 2D view forbids one) stays wgpu-core's validation and arrives through the error
+  scope.
+
+### Fixed
+
+- **Out-of-enum values are rejected before the native call**: `MapMode`, `LoadOp`/`StoreOp`
+  (color and depth/stencil), `ErrorFilter` and `StripIndexFormat` are validated in Go, so an
+  invalid value returns a `*WGPUError` instead of reaching wgpu-native's panic paths.
 
 ## v0.5.6 (2026-12-10)
 

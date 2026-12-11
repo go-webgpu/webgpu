@@ -35,17 +35,17 @@ Enable **GPU-accelerated graphics and compute in pure Go** — no CGO, no comple
 |--------|--------|
 | **Latest Release** | ![GitHub Release](https://img.shields.io/github/v/release/go-webgpu/webgpu?style=flat-square) |
 | **Platforms** | Windows, Linux, macOS (x64, arm64) |
-| **API Coverage** | ~80% WebGPU |
-| **Examples** | 11 working demos |
-| **Test Coverage** | ~70% |
+| **API Coverage** | ~80% WebGPU (estimate) |
+| **Examples** | 15 working demos |
+| **Test Coverage** | ![Codecov](https://img.shields.io/codecov/c/github/go-webgpu/webgpu?style=flat-square) |
 
 ### Technology Stack
 
 | Component | Version | Role |
 |-----------|---------|------|
 | [wgpu-native](https://github.com/gfx-rs/wgpu-native) | v29.0.0.0 | WebGPU implementation (Rust) |
-| [goffi](https://github.com/go-webgpu/goffi) | v0.5.0 | Zero-CGO FFI layer |
-| [gputypes](https://github.com/gogpu/gputypes) | v0.3.0 | WebGPU type definitions |
+| [goffi](https://github.com/go-webgpu/goffi) | v0.6.8 | Zero-CGO FFI layer |
+| [gputypes](https://github.com/gogpu/gputypes) | v0.5.1 | WebGPU type definitions |
 
 ---
 
@@ -73,7 +73,7 @@ We use GitHub labels to track feature progress:
 | wgpu-native v27 compatibility | ✅ `stable` | — |
 | wgpu-native v29 migration (stable webgpu-headers) | ✅ `stable` | [#3](https://github.com/go-webgpu/webgpu/issues/3) |
 | webgpu-headers upgrade | ✅ `stable` | [#3](https://github.com/go-webgpu/webgpu/issues/3) |
-| All 11 examples working | ✅ `stable` | — |
+| All 15 examples working | ✅ `stable` | — |
 | Enum conversion layer (convert.go) | ✅ `stable` | — |
 | Error returns on all Create* methods | ✅ `stable` | — |
 | gputypes type aliases (single-import) | ✅ `stable` | — |
@@ -202,6 +202,7 @@ We track these projects for updates:
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| **v0.6.0** | 2026-12-11 | Display handles (X11/Wayland, GLES), pipeline-overridable constants, `DepthSlice` for 3D-texture attachments, input validation before native calls, and a breaking error-surface rework: device-lost identity (`LostInfo`/`SetLostCallback`), device-scoped `PushErrorScope`/`PopErrorScope` with the four-case contract, `ErrorFilter` renumbered, `PopErrorScopeAsync` removed |
 | **v0.5.6** | 2026-12-10 | wgpu-native v29 ABI fixes (by-value structs, wire layouts, pinned Go memory, enum converters, map state, InstanceExtras), goffi v0.6.8, surface texture on error statuses and `Present` reporting |
 | **v0.5.5** | 2026-08-02 | goffi v0.6.3 (ARM64 HFA checkptr fix) |
 | v0.5.4 | 2026-07-24 | macOS `RequestAdapter` hang fix, Android native-window surface, `Queue.GetTimestampPeriod`, goffi v0.6.2 |
