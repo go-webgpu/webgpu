@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/go-webgpu/webgpu/wgpu"
 )
@@ -91,12 +92,15 @@ func main() {
 	if mapErr != nil {
 		log.Printf("MapAsync failed: %v", mapErr)
 	} else {
-		// Drive polling until resolved.
+		// Drive polling until resolved. The map callback is delivered while
+		// the device processes events, so the loop polls the device; the short
+		// sleep keeps it from spinning a core while it waits.
 		for {
 			if ready, _ := mapPending.Status(); ready {
 				break
 			}
-			// In a real app, call device.Poll(false) here.
+			device.Poll(false)
+			time.Sleep(time.Millisecond)
 		}
 		mapPending.Release()
 
