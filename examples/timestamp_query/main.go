@@ -4,7 +4,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"time"
@@ -46,7 +45,23 @@ func run() error {
 	}
 	defer adapter.Release()
 
-	device, err := adapter.RequestDevice(nil)
+	// The TIMESTAMP_QUERY feature must be enabled on the device before a
+	// timestamp query set can be created, and writing timestamps from a
+	// command encoder additionally needs wgpu-native's extension feature
+	// TIMESTAMP_QUERY_INSIDE_ENCODERS. Creating either without its feature is
+	// a validation error, and an uncaptured validation error aborts the
+	// process in wgpu-native v29.
+	timestamps := adapter.HasFeature(wgpu.FeatureNameTimestampQuery)
+	insideEncoders := adapter.HasFeature(wgpu.FeatureName(wgpu.NativeFeatureTimestampQueryInsideEncoders))
+	var requiredFeatures []wgpu.FeatureName
+	if timestamps {
+		requiredFeatures = append(requiredFeatures, wgpu.FeatureNameTimestampQuery)
+	}
+	if insideEncoders {
+		requiredFeatures = append(requiredFeatures, wgpu.FeatureName(wgpu.NativeFeatureTimestampQueryInsideEncoders))
+	}
+
+	device, err := adapter.RequestDevice(&wgpu.DeviceDescriptor{RequiredFeatures: requiredFeatures})
 	if err != nil {
 		return fmt.Errorf("request device: %w", err)
 	}
@@ -55,20 +70,25 @@ func run() error {
 	queue := device.Queue()
 	defer queue.Release()
 
-	// Try to create a timestamp query set.
-	// This will fail if TIMESTAMP_QUERY feature is not enabled.
-	querySet, _ := device.CreateQuerySet(&wgpu.QuerySetDescriptor{
-		Type:  wgpu.QueryTypeTimestamp,
-		Count: 2,
-	})
-
-	if querySet != nil {
-		defer querySet.Release()
-		fmt.Println("TIMESTAMP_QUERY feature is available!")
-		return runWithTimestamps(device, queue, querySet)
+	if timestamps && insideEncoders {
+		querySet, err := device.CreateQuerySet(&wgpu.QuerySetDescriptor{
+			Type:  wgpu.QueryTypeTimestamp,
+			Count: 2,
+		})
+		if err == nil && querySet != nil {
+			defer querySet.Release()
+			fmt.Println("TIMESTAMP_QUERY and TIMESTAMP_QUERY_INSIDE_ENCODERS features are available!")
+			return runWithTimestamps(device, queue, querySet)
+		}
+		fmt.Printf("Timestamp query set could not be created: %v\n", err)
 	}
 
-	fmt.Println("TIMESTAMP_QUERY feature not available.")
+	if timestamps && !insideEncoders {
+		fmt.Println("TIMESTAMP_QUERY is available, but wgpu-native's")
+		fmt.Println("TIMESTAMP_QUERY_INSIDE_ENCODERS extension is not.")
+	} else if !timestamps {
+		fmt.Println("TIMESTAMP_QUERY feature not available.")
+	}
 	fmt.Println("Demonstrating with CPU timing instead.")
 	fmt.Println()
 	return runWithCPUTiming(device, queue)
@@ -202,11 +222,20 @@ fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
 	if err != nil {
 		return fmt.Errorf("map staging buffer: %w", err)
 	}
-	if werr := mapPending.Wait(context.Background()); werr != nil {
-		mapPending.Release()
-		return fmt.Errorf("map staging buffer wait: %w", werr)
+	// Wait for the mapping while polling the device: the map callback is
+	// delivered while the device processes events.
+	for {
+		ready, werr := mapPending.Status()
+		if ready {
+			mapPending.Release()
+			if werr != nil {
+				return fmt.Errorf("map staging buffer wait: %w", werr)
+			}
+			break
+		}
+		device.Poll(false)
+		time.Sleep(time.Millisecond)
 	}
-	mapPending.Release()
 
 	// Read timestamp values
 	ptr := stagingBuffer.GetMappedRange(0, queryResultSize)
