@@ -59,19 +59,18 @@ func (d *Device) PushErrorScope(filter ErrorFilter) error {
 // used only if a binding defers the callback.
 //
 // The contract has four cases, lost-first, at most one side non-nil:
-//   - (nil, nil): the device is lost. The scope stack is not inspected, and no
-//     error is reported — the WebGPU spec resolves popErrorScope with null on a
-//     lost device. Release sets the loss, so a Pop after Release answers
-//     (nil, nil) even though the device was never pushed to.
-//   - (*GPUError, nil): the scope caught an error; errors.Is classifies it
-//     against ErrValidation, ErrOutOfMemory and ErrInternal.
-//   - (nil, nil): the scope was on the stack and caught nothing — the common
-//     path.
-//   - (nil, ErrErrorScopeEmpty): the live device's scope stack was empty, a
-//     pop without a matching push. wgpu-native aborts on a pop of an empty
-//     stack (src/lib.rs:2656-2660 unwraps the popped scope), so the binding
-//     mirrors the stack depth in Go and answers this case without the native
-//     call.
+//   - lost device: (nil, nil). The scope stack is not inspected, and no error
+//     is reported — the WebGPU spec resolves popErrorScope with null on a lost
+//     device. Release sets the loss, so a Pop after Release answers (nil, nil)
+//     even though the device was never pushed to.
+//   - captured error: (*GPUError, nil). errors.Is classifies it against
+//     ErrValidation, ErrOutOfMemory and ErrInternal.
+//   - caught nothing: (nil, nil) — the scope was on the stack and was clean,
+//     the common path.
+//   - empty stack: (nil, ErrErrorScopeEmpty) on a live device, a pop without a
+//     matching push. wgpu-native aborts on a pop of an empty stack
+//     (src/lib.rs:2656-2660 unwraps the popped scope), so the binding mirrors
+//     the stack depth in Go and answers this case without the native call.
 //
 // wgpu-native v29 reports the pop synchronously from the native call and
 // returns a null future; the wait below only exists so a future binding that

@@ -27,3 +27,4 @@
 
 - [Upstream dependencies](https://github.com/go-webgpu/webgpu/blob/main/UPSTREAM.md): pinned versions of wgpu-native, goffi and gputypes
 - [Migration guide](https://github.com/go-webgpu/webgpu/blob/main/MIGRATION.md): moving from the v0.4 API to v0.5
+- [Migration guide v0.5 → v0.6](https://github.com/go-webgpu/webgpu/blob/main/docs/MIGRATION-v0.6.md): the device-scoped error scopes, device-lost identity and the new descriptor fields
