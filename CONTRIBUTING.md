@@ -133,11 +133,6 @@ perf: optimize command encoder batch submission
    go test ./wgpu/...
    ```
 
-4. **All-in-one** (use pre-release script):
-   ```bash
-   bash scripts/pre-release-check.sh
-   ```
-
 ### Pull Request Requirements
 
 - [ ] Code is formatted (`go fmt ./...`)
@@ -153,7 +148,7 @@ perf: optimize command encoder batch submission
 
 ### Prerequisites
 
-- Go 1.25 or later
+- Go — the minimum is in [go.mod](go.mod)
 - golangci-lint v2
 - wgpu-native v29.0.0.0 shared libraries (download script provided)
 
@@ -268,8 +263,7 @@ webgpu/
 │   ├── cube/            # 3D with depth buffer
 │   └── ...              # More examples
 ├── scripts/              # Development scripts
-│   ├── download-wgpu-native.sh
-│   └── pre-release-check.sh
+│   └── download-wgpu-native.sh
 ├── CHANGELOG.md          # Version history
 ├── STABILITY.md          # API stability & deprecation policy
 ├── LICENSE               # MIT License
@@ -367,7 +361,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full explanation of the
 4. Implement feature with tests (follow the FFI pattern above)
 5. Update `abi_test.go` for any new wire structs
 6. Update documentation and examples
-7. Run quality checks (`bash scripts/pre-release-check.sh`)
+7. Run quality checks (`go fmt ./...`, `golangci-lint run`, `go test ./wgpu/...`)
 8. Create pull request to `main`
 9. Wait for code review
 10. Address feedback

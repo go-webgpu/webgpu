@@ -1,6 +1,6 @@
 module github.com/go-webgpu/webgpu
 
-go 1.25.0
+go 1.27.0
 
 require (
 	github.com/go-webgpu/goffi v0.6.8

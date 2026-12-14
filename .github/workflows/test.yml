@@ -3,7 +3,7 @@ name: Tests
 # Testing Strategy:
 # - Build verification on Linux, macOS, and Windows (cross-platform library)
 # - WebGPU bindings via goffi + wgpu-native
-# - Go 1.25+ required (matches go.mod requirement)
+# - Go: the floor is the go.mod line (test-minimum); stable runs the newest release
 # - Dependencies: goffi, golang.org/x/sys
 #
 # NOTE: GPU tests require wgpu-native DLL and actual GPU hardware.
@@ -30,6 +30,11 @@ on:
       - main
       - develop
 
+env:
+  # Never download a newer Go behind our back: the job must run the Go it asked for, or
+  # the minimum and stable tests prove nothing.
+  GOTOOLCHAIN: local
+
 jobs:
   # Unit tests - Cross-platform
   unit-tests:
@@ -41,7 +46,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]  # macos-latest = ARM64 (Apple Silicon)
-        go-version: ['1.25']  # Match go.mod requirement
+        go-version: [stable]  # Newest release; the floor is tested by test-minimum
 
     steps:
     - name: Checkout code
@@ -119,7 +124,7 @@ jobs:
         fi
 
     - name: Upload coverage to Codecov
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.25'
+      if: matrix.os == 'ubuntu-latest' && matrix.go-version == 'stable'
       uses: codecov/codecov-action@v5
       with:
         use_oidc: true
@@ -129,6 +134,59 @@ jobs:
         name: codecov-webgpu
         fail_ci_if_error: false
         verbose: true
+
+  # The go.mod `go` line is the floor the module promises; this job tests exactly that
+  # version. The newest Go release is covered by the stable leg above.
+  test-minimum:
+    name: Test - ubuntu-latest - Go minimum
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        # The go line from go.mod itself; never a hardcoded number in the workflow.
+        go-version-file: go.mod
+        cache: true
+
+    - name: Download wgpu-native
+      shell: bash
+      env:
+        WGPU_VERSION: "v29.0.0.0"
+      run: |
+        set -e
+        curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/${WGPU_VERSION}/wgpu-linux-x86_64-release.zip" -o wgpu.zip
+        unzip -o wgpu.zip -d wgpu-native
+        find wgpu-native -name "libwgpu_native.so" -exec cp {} . \;
+        ls -la libwgpu_native.so
+        echo "WGPU_NATIVE_PATH=$PWD/libwgpu_native.so" >> $GITHUB_ENV
+
+    - name: Download dependencies
+      run: go mod download
+
+    - name: Verify dependencies
+      run: go mod verify
+
+    - name: Run go vet
+      run: CGO_ENABLED=0 go vet ./wgpu/...
+
+    - name: Build library
+      run: CGO_ENABLED=0 go build -v ./wgpu/...
+
+    - name: Run tests (no GPU in CI)
+      run: WEBGPU_REQUIRE=cc CGO_ENABLED=0 go test -v ./wgpu/... -run "TestABI|Mat4|Vec3|StructSizes|CheckInit|WGPUError|Fuzz|NullGuard"
+
+  # The Go-version statement: go.mod's `go` line is the source of truth and the README
+  # carries exactly one line `**Requirements:** Go <V> or newer` — no other Go-version
+  # claim, no static Go-version badge. Fails closed.
+  readme-parity:
+    name: Requirements parity
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/check-go-version-statement
 
   lint:
     name: Lint
@@ -141,7 +199,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.25'
+        go-version: stable
         cache: true
 
     - name: Run golangci-lint
@@ -164,7 +222,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.25'
+        go-version: stable
         cache: true
 
     - name: Check formatting
@@ -191,7 +249,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.25'
+        go-version: stable
         cache: true
 
     - name: Run benchmarks
@@ -201,3 +259,21 @@ jobs:
 
         echo ""
         echo "Note: GPU benchmarks require wgpu-native and are skipped in CI"
+
+  # The one required check. `if: always()` and the explicit result check matter: a job that
+  # is skipped (for example because a job it needs failed) counts as passed for a required
+  # check, so a gate without them can let a red PR through.
+  required:
+    name: Required checks
+    if: always()
+    needs: [unit-tests, test-minimum, readme-parity, lint, formatting]
+    runs-on: ubuntu-latest
+    steps:
+    - name: Every required job succeeded
+      env:
+        RESULTS: ${{ join(needs.*.result, ' ') }}
+      run: |
+        echo "results: $RESULTS"
+        for r in $RESULTS; do
+          if [ "$r" != success ]; then echo "a required job ended with: $r"; exit 1; fi
+        done

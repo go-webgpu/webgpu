@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.6.1 (2026-12-14)
+
+### Changed
+
+- Requires Go 1.27 or newer (was Go 1.25). The `go` line is `go 1.27.0`; CI tests the floor
+  (`go-version-file: go.mod`) and the newest Go release; the README carries the single
+  requirements line and the Go-version badge is gone.
+
 ## v0.6.0 (2026-12-11)
 
 See [docs/MIGRATION-v0.6.md](docs/MIGRATION-v0.6.md) for before → after examples of the
