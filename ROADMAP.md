@@ -44,7 +44,7 @@ Enable **GPU-accelerated graphics and compute in pure Go** — no CGO, no comple
 | Component | Version | Role |
 |-----------|---------|------|
 | [wgpu-native](https://github.com/gfx-rs/wgpu-native) | v29.0.0.0 | WebGPU implementation (Rust) |
-| [goffi](https://github.com/go-webgpu/goffi) | v0.6.8 | Zero-CGO FFI layer |
+| [goffi](https://github.com/go-webgpu/goffi) | v0.6.9 | Zero-CGO FFI layer |
 | [gputypes](https://github.com/gogpu/gputypes) | v0.5.1 | WebGPU type definitions |
 
 ---
