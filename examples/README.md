@@ -5,7 +5,7 @@ This directory contains examples demonstrating the go-webgpu API.
 ## Prerequisites
 
 1. **wgpu_native.dll** must be in your PATH or the same directory as the executable
-2. **Go 1.25+**
+2. **Go** (the minimum is in [go.mod](../go.mod))
 3. **GPU with WebGPU support** (most modern GPUs)
 
 ## Building Examples
