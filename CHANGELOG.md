@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires Go 1.27 or newer (was Go 1.25). The `go` line is `go 1.27.0`; CI tests the floor
   (`go-version-file: go.mod`) and the newest Go release; the README carries the single
   requirements line and the Go-version badge is gone.
+- **deps:** goffi v0.6.8 → v0.6.9 (the release itself requires Go 1.27). It validates type
+  descriptors at call-interface preparation, raises the Windows call-slot limit to 42, makes
+  the Linux cgo `dlopen` path opt-in with `-tags goffi_cgo_dl`, and fixes the arm64 argument
+  layout allocation and the fakecgo spill slots.
 
 ## v0.6.0 (2026-12-11)
 

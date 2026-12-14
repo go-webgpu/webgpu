@@ -10,13 +10,15 @@ This document tracks upstream dependencies, pinned versions, and compatibility f
 |------------|---------|--------|------|
 | **wgpu-native** | [v29.0.0.0](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.0.0) | — | 2026-04-10 |
 | **webgpu.h** | wgpu-native bundled | [`7d3186c`](https://github.com/webgpu-native/webgpu-headers/commit/7d3186c3dd2c708703524027b46b8703534ab3cc) | stable |
-| **goffi** | [v0.6.8](https://github.com/go-webgpu/goffi/releases/tag/v0.6.8) | [`d9512f4`](https://github.com/go-webgpu/goffi/commit/d9512f45847f8e5d7b502b779990eb8a87b54d55) | 2026-11-01 |
+| **goffi** | [v0.6.9](https://github.com/go-webgpu/goffi/releases/tag/v0.6.9) | [`e37ea10`](https://github.com/go-webgpu/goffi/commit/e37ea10062fbea0c3464904b69070fb786ab0508) | 2026-12-14 |
 | **gputypes** | [v0.5.1](https://github.com/gogpu/gputypes/releases/tag/v0.5.1) | [`239da90`](https://github.com/gogpu/gputypes/commit/239da90) | 2026-07-12 |
 
 ## Compatibility Matrix
 
 | go-webgpu | wgpu-native | goffi | gputypes | Go |
 |-----------|-------------|-------|----------|----|
+| v0.6.1 | v29.0.0.0 | v0.6.9 | v0.5.1 | 1.27+ |
+| v0.6.0 | v29.0.0.0 | v0.6.8 | v0.5.1 | 1.25+ |
 | v0.5.6 | v29.0.0.0 | v0.6.8 | v0.5.1 | 1.25+ |
 | v0.5.5 | v29.0.0.0 | v0.6.3 | v0.5.1 | 1.25+ |
 | v0.5.4 | v29.0.0.0 | v0.6.2 | v0.5.1 | 1.25+ |
