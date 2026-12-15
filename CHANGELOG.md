@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.6.2 (2026-12-16)
+
+### Changed
+
+- **deps:** goffi v0.6.9 → v0.6.10. It passes arm64 small structs by each target's
+  alignment rules and sends Windows arm64 variadic arguments in X registers instead of
+  V registers (goffi #158, by @cssbruno), pools by-reference struct copies on Windows
+  amd64 and arm64 so a copy within the 512-byte inline buffer stops allocating per call
+  (#159, by @samyfodil), and keeps inline stack words in refilled System V amd64
+  argument blocks, avoiding an extra allocation for calls with up to 16 stack words
+  (#161, by @samyfodil). No public API change.
+
 ## v0.6.1 (2026-12-14)
 
 ### Changed
