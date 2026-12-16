@@ -202,6 +202,7 @@ We track these projects for updates:
 
 | Version | Date | Highlights |
 |---------|------|------------|
+| **v0.6.2** | 2026-12-16 | goffi v0.6.10: arm64 small-struct alignment, pooled by-reference copies, System V amd64 inline stack words |
 | **v0.6.1** | 2026-12-14 | Go 1.27 floor (`go 1.27.0`, the single README requirements line, CI floor and parity checks), goffi v0.6.9 |
 | **v0.6.0** | 2026-12-11 | Display handles (X11/Wayland, GLES), pipeline-overridable constants, `DepthSlice` for 3D-texture attachments, input validation before native calls, and a breaking error-surface rework: device-lost identity (`LostInfo`/`SetLostCallback`), device-scoped `PushErrorScope`/`PopErrorScope` with the four-case contract, `ErrorFilter` renumbered, `PopErrorScopeAsync` removed |
 | **v0.5.6** | 2026-12-10 | wgpu-native v29 ABI fixes (by-value structs, wire layouts, pinned Go memory, enum converters, map state, InstanceExtras), goffi v0.6.8, surface texture on error statuses and `Present` reporting |
